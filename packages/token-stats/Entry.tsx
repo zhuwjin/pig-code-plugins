@@ -1,6 +1,5 @@
 import { Canvas, Path2D, Text, View, signal, token, type JSX } from "nsh";
 import { Button, Popover } from "nsh/base";
-import { Arc, Plot } from "nsh/base/plot";
 
 // Structural subset of `pig/ui-plugin` API 1.0 so this package compiles standalone.
 interface UiTurnUsageStats {
@@ -345,28 +344,34 @@ function StatsPopover(props: {
 function ContextRing(props: { ratio: number; label: string }) {
   const ratio = () => Math.max(0, Math.min(1, props.ratio));
   return (
-    <Plot
+    <Canvas
       testID="context-usage-ring"
-      data={[]}
       class="h-3.5 w-3.5 shrink-0"
-      interactive={false}
       accessibilityLabel={props.label}
       accessibilityValue={{ min: 0, max: 100, now: ratio() * 100 }}
-    >
-      <Arc innerRadius="65%" style={{ fill: token("border") }} />
-      <If when={ratio() > 0}>
-        <Arc
-          innerRadius="65%"
-          endAngle={ratio() * Math.PI * 2}
-          cornerRadius={1}
-          style={{
-            fill: ratio() > 0.8
-              ? (String(token("warning" as never) || "") || String(token("destructive")))
-              : String(token("muted-foreground")),
-          }}
-        />
-      </If>
-    </Plot>
+      draw={(cx, { width, height }) => {
+        const value = ratio();
+        const strokeWidth = Math.max(1.6, Math.min(width, height) * 0.16);
+        const radius = Math.max(1, Math.min(width, height) / 2 - strokeWidth / 2);
+        const centerX = width / 2;
+        const centerY = height / 2;
+        cx.clearRect(0, 0, width, height);
+        cx.lineWidth = strokeWidth;
+        cx.lineCap = "round";
+        cx.strokeStyle = String(token("border"));
+        cx.beginPath();
+        cx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        cx.stroke();
+        if (value > 0) {
+          cx.strokeStyle = value > 0.8
+            ? (String(token("warning" as never) || "") || String(token("destructive")))
+            : String(token("muted-foreground"));
+          cx.beginPath();
+          cx.arc(centerX, centerY, radius, -Math.PI / 2, -Math.PI / 2 + value * Math.PI * 2);
+          cx.stroke();
+        }
+      }}
+    />
   );
 }
 

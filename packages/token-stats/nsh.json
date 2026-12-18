@@ -2,7 +2,7 @@
   "name": "Token Stats",
   "id": "com.pigcode.ext.token-stats",
   "version": "1.0.0",
-  "build": 1,
+  "build": 2,
   "entry": "Entry.tsx",
   "updater": {
     "source": "runtime",

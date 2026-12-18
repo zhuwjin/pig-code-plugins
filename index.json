@@ -10,12 +10,12 @@
         "zh-CN": "在每回合底部与输入框下方状态栏显示 Token 用量、解码速度、缓存命中率与上下文环形图统计",
         "en": "Show per-turn and session token usage, decode speed, cache hit rate, and context ring statistics"
       },
-      "digest": "sha256:8b5d93adfa39c472e822d84df0db959260f59e5083148bd92c516e6747e0a60e",
+      "digest": "sha256:600bdcf14b9f79bfa54720dc0061ff3658b1af34593ad91eb58bfc34b0052216",
       "files": [
         {
-          "path": "token-stats-1.0.0-build1.nshpkg",
-          "size": 77602,
-          "sha256": "8b5d93adfa39c472e822d84df0db959260f59e5083148bd92c516e6747e0a60e"
+          "path": "token-stats-1.0.0-build2.nshpkg",
+          "size": 78909,
+          "sha256": "600bdcf14b9f79bfa54720dc0061ff3658b1af34593ad91eb58bfc34b0052216"
         }
       ],
       "ui_extensions": {
