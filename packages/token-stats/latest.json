@@ -1,0 +1,16 @@
+{
+  "id": "com.pigcode.ext.token-stats",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "token-stats-1.0.0-build1.nshpkg",
+    "sha256": "8b5d93adfa39c472e822d84df0db959260f59e5083148bd92c516e6747e0a60e",
+    "size": 77602,
+    "minRuntime": "0.10.0",
+    "parts": [
+      "plot"
+    ]
+  }
+}

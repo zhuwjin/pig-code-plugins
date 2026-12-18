@@ -2,40 +2,30 @@
   "api_version": 1,
   "packages": [
     {
-      "id": "com.pigcodets.plugins.moon",
-      "name": "Moon UI",
-      "version": "1.0.0",
-      "directory": "packages/moon-plugin",
-      "description": {
-        "zh-CN": "将发送按钮替换为月亮图标",
-        "en": "Replace the send button with a moon icon"
-      },
-      "digest": "sha256:240c8132c5df5b0681dedec675ea6c0a7981bd602005ed90ea6f55c49716907a",
-      "files": [
-        {
-          "path": "moon-1.0.0-build1.nshpkg",
-          "size": 2649,
-          "sha256": "240c8132c5df5b0681dedec675ea6c0a7981bd602005ed90ea6f55c49716907a"
-        }
-      ]
-    },
-    {
-      "id": "com.pigcodets.plugins.tokenstats",
+      "id": "com.pigcode.ext.token-stats",
       "name": "Token Stats",
       "version": "1.0.0",
-      "directory": "packages/token-stats-plugin",
+      "directory": "packages/token-stats",
       "description": {
-        "zh-CN": "显示会话与回合的 token、速度、缓存和上下文统计",
-        "en": "Show session and turn token, speed, cache and context statistics"
+        "zh-CN": "在每回合底部与输入框下方状态栏显示 Token 用量、解码速度、缓存命中率与上下文环形图统计",
+        "en": "Show per-turn and session token usage, decode speed, cache hit rate, and context ring statistics"
       },
-      "digest": "sha256:715c88f5b446bcd6a1c25c9efd7e6343a6860f10577ab41ad530fe1cac435de2",
+      "digest": "sha256:8b5d93adfa39c472e822d84df0db959260f59e5083148bd92c516e6747e0a60e",
       "files": [
         {
           "path": "token-stats-1.0.0-build1.nshpkg",
-          "size": 49350,
-          "sha256": "715c88f5b446bcd6a1c25c9efd7e6343a6860f10577ab41ad530fe1cac435de2"
+          "size": 77602,
+          "sha256": "8b5d93adfa39c472e822d84df0db959260f59e5083148bd92c516e6747e0a60e"
         }
-      ]
+      ],
+      "ui_extensions": {
+        "desktop": {
+          "id": "com.pigcode.ext.token-stats",
+          "api": "1.0",
+          "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/token-stats/latest.json",
+          "slots": ["turn_footer", "status_bar"]
+        }
+      }
     }
   ]
 }

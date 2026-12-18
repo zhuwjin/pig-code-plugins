@@ -1,0 +1,11 @@
+{
+  "name": "Token Stats",
+  "id": "com.pigcode.ext.token-stats",
+  "version": "1.0.0",
+  "build": 1,
+  "entry": "Entry.tsx",
+  "updater": {
+    "source": "runtime",
+    "publicKey": "FdkwnAXoQqir4hQGdOlegevhWb32s5Vsh8YYPLYCUpE="
+  }
+}
