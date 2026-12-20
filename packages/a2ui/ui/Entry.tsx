@@ -109,6 +109,17 @@ function parsePartialTitle(detail: string): string {
   return match?.[1]?.trim() ?? "";
 }
 
+function isRenderUiItem(current: UiToolRenderItem): boolean {
+  if (current.tool === "RenderUi") return true;
+  if (current.tool !== "CallTool") return false;
+  if (parseA2uiOutput(current.output)) return true;
+  const summary = current.summary.trimStart();
+  if (summary === "RenderUi" || summary.startsWith("RenderUi ") || summary.startsWith("RenderUi·")) {
+    return true;
+  }
+  return /"name"\s*:\s*"RenderUi"/.test(current.detail);
+}
+
 function formatActionReply(title: string, envelope: DispatchedActionEnvelope): string {
   const action = envelope.action;
   const userMessage = (action as { userMessage?: unknown }).userMessage;
@@ -253,10 +264,13 @@ function A2uiToolSurface(props: {
 export default function activate(api: PigUiApi) {
   return api.registerToolRenderer({
     id: "a2ui-render-ui",
-    tools: ["RenderUi"],
+    tools: ["RenderUi", "CallTool"],
     priority: 10,
     render: ({ item }) => {
       const current = item();
+      if (!isRenderUiItem(current)) {
+        return null;
+      }
       if (current.status === "input" || current.status === "running") {
         const title = parsePartialTitle(current.detail) || tr(api.locale(), "generating");
         return (

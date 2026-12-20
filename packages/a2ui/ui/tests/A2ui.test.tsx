@@ -8,6 +8,7 @@ test("renders A2UI 1.0 surface inline and dispatches button action back to sendM
   });
 
   await app.waitFor("id:a2ui-card-t1");
+  expect(app.texts()).toContain("other-skipped-ok");
   expect(app.texts()).toContain("部署确认");
   expect(app.texts()).toContain("准备部署到 Staging");
   expect(app.texts()).toContain("确认部署");

@@ -3,7 +3,7 @@ import activate from "../Entry";
 
 function Fixture() {
   const sentMessages = signal<string[]>([]);
-  let renderer: ((props: any) => any) | null = null;
+  let renderer = null as ((props: any) => any) | null;
 
   activate({
     host: "desktop",
@@ -54,6 +54,20 @@ function Fixture() {
     ],
   });
 
+  const skippedOther = renderer?.({
+    api: {},
+    extensionId: "com.pigcode.ext.a2ui",
+    item: () => ({
+      id: "t-other",
+      tool: "CallTool",
+      summary: "OtherTool · {}",
+      detail: "{\"name\":\"OtherTool\",\"arguments\":{}}",
+      output: "{\"ok\":true}",
+      status: "done",
+      approvalPending: false,
+    }),
+  });
+
   return (
     <View class="flex-1 bg-background p-4">
       {renderer?.({
@@ -61,14 +75,15 @@ function Fixture() {
         extensionId: "com.pigcode.ext.a2ui",
         item: () => ({
           id: "t1",
-          tool: "RenderUi",
-          summary: "部署确认",
-          detail: "",
+          tool: "CallTool",
+          summary: "RenderUi · {\"title\":\"部署确认\"}",
+          detail: "{\"name\":\"RenderUi\",\"arguments\":{\"title\":\"部署确认\"}}",
           output: payload,
           status: "done",
           approvalPending: false,
         }),
       })}
+      <Text testID="other-skipped">{skippedOther === null ? "other-skipped-ok" : "other-not-skipped"}</Text>
       <Text testID="sent-payload">{sentMessages().join("\n")}</Text>
     </View>
   );
