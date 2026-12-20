@@ -12,7 +12,10 @@
     logs: 0,
   };
 
+  let disposed = false;
+
   function post(kind, stream, body, requestId) {
+    if (disposed) return;
     seq[stream] = (seq[stream] || 0) + 1;
     const env = {
       protocol: id.protocol,
@@ -211,9 +214,23 @@
   }
 
   __pigHost.on("plugin.protocol", function (msg) {
-    if (!msg || typeof msg !== "object") return;
+    if (disposed || !msg || typeof msg !== "object") return;
+    if (
+      msg.instance !== id.instance ||
+      msg.epoch !== id.epoch ||
+      msg.generation !== id.generation
+    ) {
+      return;
+    }
     if (msg.kind === "lifecycle.start") {
-      post("lifecycle.ready", "lifecycle", {});
+      post("lifecycle.ready", "lifecycle", { accepted: true });
+    } else if (msg.kind === "lifecycle.health") {
+      const healthBody = msg.body || {};
+      post("lifecycle.health", "lifecycle", {
+        token: healthBody.token != null ? healthBody.token : 0,
+      });
+    } else if (msg.kind === "lifecycle.stop") {
+      disposed = true;
     } else if (msg.kind === "tools.call") {
       const callBody = msg.body || {};
       const requestId = msg.requestId || callBody.request_id;
@@ -232,7 +249,7 @@
         const message =
           err && typeof err.message === "string" ? err.message : String(err);
         post(
-          "tools.error",
+          "tools.result",
           "tools",
           {
             request_id: callBody.request_id,
