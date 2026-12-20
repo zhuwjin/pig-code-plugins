@@ -1,0 +1,96 @@
+{
+  "apiVersion": 1,
+  "id": "com.pigcode.ext.a2ui",
+  "name": {
+    "zh-CN": "Generative UI (A2UI)",
+    "en": "Generative UI (A2UI)"
+  },
+  "version": "1.0.0",
+  "build": 1,
+  "backend": "index.js",
+  "minHostVersion": "1.0.0",
+  "protocols": {
+    "ui": 1,
+    "services": 1
+  },
+  "capabilities": [
+    {
+      "name": "tools.provide",
+      "targets": [
+        "RenderUi"
+      ]
+    }
+  ],
+  "contributions": {
+    "api_version": 1,
+    "description": {
+      "zh-CN": "让 Agent 通过 A2UI 1.0 协议在对话中渲染交互式原生 UI（表单、卡片、选择器、滑块、标签页等），用户点击按钮可将操作结果直接回传给 Agent",
+      "en": "Let the Agent render interactive native A2UI 1.0 surfaces (forms, cards, pickers, sliders, tabs, and action buttons) inline in chat and send user actions back to the Agent"
+    },
+    "tools": [
+      {
+        "name": "RenderUi",
+        "description": "Render an interactive native A2UI 1.0 UI surface inline in the chat conversation. Use this when an interactive form, confirmation card, option picker, configuration panel, dashboard, checklist, or quiz is clearer than plain text. Pass either `components` (+ optional `data`) or a full A2UI 1.0 `messages` array. Components use A2UI 1.0 Basic Catalog (`Column`, `Row`, `Card`, `Text`, `Button`, `TextField`, `CheckBox`, `ChoicePicker`, `Slider`, `DateTimeInput`, `Tabs`, `List`, `Divider`, `Icon`, `Image`, `Modal`) with a root component `id: \"root\"` and `{ \"@path\": \"/field\" }` data bindings. Button clicks emit `{ \"action\": { \"event\": { \"name\": \"...\", \"context\": { ... } } } }` back to the conversation.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "Short header title shown above the interactive UI card."
+            },
+            "surfaceId": {
+              "type": "string",
+              "description": "Optional surface identifier (defaults to \"main\")."
+            },
+            "components": {
+              "type": "array",
+              "description": "Flat array of A2UI 1.0 Basic Catalog component objects. Must include one component with `id: \"root\"` and `component: \"Column\" | \"Card\" | ...`.",
+              "items": {
+                "type": "object"
+              }
+            },
+            "data": {
+              "type": "object",
+              "description": "Optional initial JSON data model bound to `{ \"@path\": \"/...\" }` expressions."
+            },
+            "messages": {
+              "type": "array",
+              "description": "Optional raw A2UI 1.0 message array (`createSurface`, `updateComponents`, `updateDataModel`). If provided, overrides `components` and `data`.",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "read_only": true,
+        "availability": "static",
+        "idempotent": true,
+        "approval": "never",
+        "max_output_bytes": 65536
+      }
+    ],
+    "skills": [
+      {
+        "path": "skills/generative-ui"
+      }
+    ]
+  },
+  "uiExtensions": {
+    "desktop": {
+      "id": "com.pigcode.ext.a2ui",
+      "api": "1.0",
+      "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/a2ui/desktop/latest.json",
+      "slots": [
+        "tool_renderer"
+      ]
+    },
+    "mobile": {
+      "id": "com.pigcode.ext.a2ui",
+      "api": "1.0",
+      "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/a2ui/mobile/latest.json",
+      "slots": [
+        "tool_renderer"
+      ]
+    }
+  }
+}

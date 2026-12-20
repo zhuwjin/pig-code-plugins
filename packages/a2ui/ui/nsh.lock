@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "a2ui-nsh",
+      "version": "0.1.0",
+      "source": "git+https://github.com/yerlytech/a2ui-nsh?rev=main",
+      "commit": "e0dafd9e2045cc49fe1ef9f47f0aba039566cecd",
+      "dir": "github.com/yerlytech/a2ui-nsh/e0dafd9e2045",
+      "exports": {
+        "a2ui-nsh": "src/index.ts"
+      }
+    }
+  ]
+}

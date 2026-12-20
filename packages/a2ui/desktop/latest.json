@@ -1,0 +1,13 @@
+{
+  "id": "com.pigcode.ext.a2ui",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "a2ui-desktop-1.0.0-build1.nshpkg",
+    "sha256": "d86429c5c9b69d50dcdd1e574f41c0892a9239f494388dfb0ce71caba0a08eb3",
+    "size": 674632,
+    "minRuntime": "0.10.0"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "Generative UI (A2UI)",
+  "id": "com.pigcode.ext.a2ui",
+  "version": "1.0.0",
+  "build": 1,
+  "entry": "Entry.tsx",
+  "updater": {
+    "source": "runtime",
+    "publicKey": "FdkwnAXoQqir4hQGdOlegevhWb32s5Vsh8YYPLYCUpE="
+  },
+  "dependencies": {
+    "a2ui-nsh": {
+      "github": "yerlytech/a2ui-nsh",
+      "rev": "main"
+    }
+  }
+}

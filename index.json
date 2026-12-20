@@ -26,6 +26,38 @@
           "slots": ["turn_footer", "status_bar"]
         }
       }
+    },
+    {
+      "id": "com.pigcode.ext.a2ui",
+      "name": "Generative UI (A2UI)",
+      "version": "1.0.0",
+      "directory": "packages/a2ui",
+      "description": {
+        "zh-CN": "让 Agent 通过 A2UI 1.0 协议在对话中渲染交互式原生 UI（表单、卡片、选择器、滑块、标签页等），点击按钮可将结果直接回传给 Agent",
+        "en": "Let the Agent render interactive native A2UI 1.0 surfaces (forms, cards, pickers, sliders, tabs, and action buttons) inline in chat and send actions back to the Agent"
+      },
+      "digest": "sha256:136b377088602348e9a14ee46dd890a7949f348d911122f9a4db2977cc5f815c",
+      "files": [
+        {
+          "path": "a2ui-1.0.0-build1.pigpkg",
+          "size": 6163,
+          "sha256": "136b377088602348e9a14ee46dd890a7949f348d911122f9a4db2977cc5f815c"
+        }
+      ],
+      "ui_extensions": {
+        "desktop": {
+          "id": "com.pigcode.ext.a2ui",
+          "api": "1.0",
+          "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/a2ui/desktop/latest.json",
+          "slots": ["tool_renderer"]
+        },
+        "mobile": {
+          "id": "com.pigcode.ext.a2ui",
+          "api": "1.0",
+          "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/a2ui/mobile/latest.json",
+          "slots": ["tool_renderer"]
+        }
+      }
     }
   ]
 }
