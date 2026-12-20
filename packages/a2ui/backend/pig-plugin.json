@@ -73,6 +73,9 @@
       {
         "path": "skills/generative-ui"
       }
+    ],
+    "actions": [
+      "provide_tools"
     ]
   },
   "uiExtensions": {
