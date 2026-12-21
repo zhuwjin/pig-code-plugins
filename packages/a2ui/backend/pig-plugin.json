@@ -6,7 +6,7 @@
     "en": "Generative UI (A2UI)"
   },
   "version": "1.0.0",
-  "build": 2,
+  "build": 3,
   "backend": "index.js",
   "minHostVersion": "1.0.0",
   "protocols": {
@@ -30,7 +30,7 @@
     "tools": [
       {
         "name": "RenderUi",
-        "description": "Render an interactive native A2UI 1.0 UI surface inline in the chat conversation. Use this when an interactive form, confirmation card, option picker, configuration panel, dashboard, checklist, or quiz is clearer than plain text. Pass either `components` (+ optional `data`) or a full A2UI 1.0 `messages` array. Components use A2UI 1.0 Basic Catalog (`Column`, `Row`, `Card`, `Text`, `Button`, `TextField`, `CheckBox`, `ChoicePicker`, `Slider`, `DateTimeInput`, `Tabs`, `List`, `Divider`, `Icon`, `Image`, `Modal`) with a root component `id: \"root\"` and `{ \"@path\": \"/field\" }` data bindings. Button clicks emit `{ \"action\": { \"event\": { \"name\": \"...\", \"context\": { ... } } } }` back to the conversation.",
+        "description": "Render an interactive native A2UI 1.0 UI surface inline in the chat conversation. Use this when an interactive form, confirmation card, option picker, configuration panel, algorithm visualizer, calculator, checklist, or quiz is clearer than plain text. Pass either `components` (+ optional `data` and optional `handlers`) or a full A2UI 1.0 `messages` array. Components use A2UI 1.0 Basic Catalog (`Column`, `Row`, `Card`, `Text`, `Button`, `TextField`, `CheckBox`, `ChoicePicker`, `Slider`, `DateTimeInput`, `Tabs`, `List`, `Divider`, `Icon`, `Image`, `Modal`) with a root component `id: \"root\"` and `{ \"@path\": \"/field\" }` data bindings. For buttons that should update the UI locally without round-tripping to the LLM (such as Next Step, Reset, Shuffle, Filter, Calculate), define pure JS logic in `handlers[actionName]` (receives `(data, context, initialData, action)` and returns updated `data`, updating the card in-place) or use built-in local `action.functionCall` helpers (`setData`, `toggle`, `increment`, `resetData`, `stepTo`). Buttons whose `action.event.name` is not in `handlers` send their event back to the conversation.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -52,6 +52,13 @@
             "data": {
               "type": "object",
               "description": "Optional initial JSON data model bound to `{ \"@path\": \"/...\" }` expressions."
+            },
+            "handlers": {
+              "type": "object",
+              "description": "Optional map of local action names to pure JavaScript handler bodies (`(data, context, initialData, action) => nextData`). Matching button events run locally in an isolated QuickJS sandbox and update the card's dataModel in-place without calling the LLM. Mutate `data` or return new `data` (or `{ data, notice?, replyToAgent? }`).",
+              "additionalProperties": {
+                "type": "string"
+              }
             },
             "messages": {
               "type": "array",

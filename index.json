@@ -36,12 +36,12 @@
         "zh-CN": "让 Agent 通过 A2UI 1.0 协议在对话中渲染交互式原生 UI（表单、卡片、选择器、滑块、标签页等），点击按钮可将结果直接回传给 Agent",
         "en": "Let the Agent render interactive native A2UI 1.0 surfaces (forms, cards, pickers, sliders, tabs, and action buttons) inline in chat and send actions back to the Agent"
       },
-      "digest": "sha256:782a119d85cafb4c003144faf3830a452c3023dcc13ea5903587801361110fcd",
+      "digest": "sha256:3e9d1344278a349a1c2e962bbd37a25b11b6404267ebce0419225941c0fa33cd",
       "files": [
         {
-          "path": "a2ui-1.0.0-build2.pigpkg",
-          "size": 6283,
-          "sha256": "782a119d85cafb4c003144faf3830a452c3023dcc13ea5903587801361110fcd"
+          "path": "a2ui-1.0.0-build3.pigpkg",
+          "size": 9613,
+          "sha256": "3e9d1344278a349a1c2e962bbd37a25b11b6404267ebce0419225941c0fa33cd"
         }
       ],
       "ui_extensions": {

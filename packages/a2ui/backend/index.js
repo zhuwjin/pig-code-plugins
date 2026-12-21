@@ -62,6 +62,18 @@
         comp.variant = "body";
       }
     }
+    if (
+      comp.component === "Button" &&
+      isPlainObject(comp.action) &&
+      isPlainObject(comp.action.functionCall)
+    ) {
+      const fc = Object.assign({}, comp.action.functionCall);
+      if (!fc["@call"] && typeof fc.call === "string" && fc.call.trim()) {
+        fc["@call"] = fc.call.trim();
+        delete fc.call;
+      }
+      comp.action = Object.assign({}, comp.action, { functionCall: fc });
+    }
     return comp;
   }
 
@@ -108,10 +120,145 @@
     });
   }
 
+  const MAX_HANDLERS = 32;
+  const MAX_HANDLER_BYTES = 16 * 1024;
+  const MAX_TOTAL_HANDLERS_BYTES = 64 * 1024;
+  const MAX_ACTION_RESULT_BYTES = 256 * 1024;
+
+  function normalizeHandlers(raw) {
+    if (raw === undefined || raw === null) return undefined;
+    if (!isPlainObject(raw)) {
+      throw new Error("`handlers` must be a JSON object mapping action names to JS handler code strings");
+    }
+    const keys = Object.keys(raw);
+    if (keys.length === 0) return undefined;
+    if (keys.length > MAX_HANDLERS) {
+      throw new Error("`handlers` supports at most " + MAX_HANDLERS + " action entries");
+    }
+    const out = Object.create(null);
+    let totalBytes = 0;
+    for (let i = 0; i < keys.length; i += 1) {
+      const name = String(keys[i]).trim();
+      if (!name) {
+        throw new Error("Each key in `handlers` must be a non-empty action name");
+      }
+      const code = raw[keys[i]];
+      if (typeof code !== "string" || !code.trim()) {
+        throw new Error("Handler `" + name + "` must be a non-empty JavaScript code string");
+      }
+      if (code.length > MAX_HANDLER_BYTES) {
+        throw new Error("Handler `" + name + "` exceeds " + MAX_HANDLER_BYTES + " characters");
+      }
+      totalBytes += code.length;
+      if (totalBytes > MAX_TOTAL_HANDLERS_BYTES) {
+        throw new Error("Total `handlers` code exceeds " + MAX_TOTAL_HANDLERS_BYTES + " characters");
+      }
+      out[name] = code;
+    }
+    return out;
+  }
+
+  function cloneJson(value, fallback) {
+    if (value === undefined) return fallback;
+    try {
+      return JSON.parse(JSON.stringify(value));
+    } catch (_err) {
+      return fallback;
+    }
+  }
+
+  function isStructuredActionOutcome(value) {
+    if (!isPlainObject(value)) return false;
+    const allowed = { data: true, messages: true, notice: true, replyToAgent: true };
+    const keys = Object.keys(value);
+    if (keys.length === 0) return false;
+    let hasEnvelopeField = false;
+    for (let i = 0; i < keys.length; i += 1) {
+      if (!allowed[keys[i]]) return false;
+      if (keys[i] === "data" || keys[i] === "messages" || keys[i] === "notice" || keys[i] === "replyToAgent") {
+        hasEnvelopeField = true;
+      }
+    }
+    return hasEnvelopeField && (
+      value.data === undefined || isPlainObject(value.data)
+    ) && (
+      value.messages === undefined || Array.isArray(value.messages)
+    ) && (
+      value.notice === undefined || typeof value.notice === "string"
+    ) && (
+      value.replyToAgent === undefined || typeof value.replyToAgent === "string"
+    );
+  }
+
+  function executeSandboxedAction(params) {
+    if (!isPlainObject(params)) {
+      throw new Error("runAction params must be an object");
+    }
+    const actionName = typeof params.action === "string" ? params.action.trim() : "";
+    const code = typeof params.code === "string" ? params.code : "";
+    if (!actionName || !code.trim()) {
+      throw new Error("runAction requires non-empty `action` and `code`");
+    }
+    if (code.length > MAX_HANDLER_BYTES) {
+      throw new Error("Handler code exceeds maximum size");
+    }
+
+    const workingData = isPlainObject(params.data) ? cloneJson(params.data, {}) : {};
+    const ctx = isPlainObject(params.context) ? cloneJson(params.context, {}) : {};
+    const initData = isPlainObject(params.initialData) ? cloneJson(params.initialData, {}) : {};
+
+    const fn = new Function(
+      "data",
+      "context",
+      "initialData",
+      "action",
+      "__pigHost",
+      "__pigHostPost",
+      "__pigHostParamsJson",
+      "__pigScheduleTimer",
+      "__pigCancelTimer",
+      "__pigDeliver",
+      "__pigFireTimer",
+      "globalThis",
+      "setTimeout",
+      "clearTimeout",
+      "queueMicrotask",
+      '"use strict";\n' + code
+    );
+
+    const returned = fn(workingData, ctx, initData, actionName);
+    let outcome;
+    if (returned === undefined) {
+      outcome = { data: workingData };
+    } else if (isStructuredActionOutcome(returned)) {
+      outcome = {
+        data: returned.data !== undefined ? returned.data : workingData,
+      };
+      if (Array.isArray(returned.messages)) outcome.messages = returned.messages;
+      if (typeof returned.notice === "string" && returned.notice.trim()) {
+        outcome.notice = returned.notice.trim();
+      }
+      if (typeof returned.replyToAgent === "string" && returned.replyToAgent.trim()) {
+        outcome.replyToAgent = returned.replyToAgent.trim();
+      }
+    } else if (isPlainObject(returned)) {
+      outcome = { data: returned };
+    } else {
+      throw new Error("Local action handler must mutate `data` or return a plain JSON object");
+    }
+
+    const serialized = JSON.stringify(outcome);
+    if (serialized.length > MAX_ACTION_RESULT_BYTES) {
+      throw new Error("Local action result exceeds size limit");
+    }
+    return JSON.parse(serialized);
+  }
+
   function normalizeRenderUiArgs(args) {
     if (!isPlainObject(args)) {
       throw new Error("RenderUi arguments must be a JSON object");
     }
+    const handlers = normalizeHandlers(args.handlers);
     const title =
       typeof args.title === "string" && args.title.trim()
         ? args.title.trim()
@@ -167,12 +314,14 @@
           },
         });
       }
-      return {
+      const out = {
         kind: "pig.a2ui.v1",
         title: title,
         surfaceId: surfaceId,
         messages: normalized,
       };
+      if (handlers) out.handlers = handlers;
+      return out;
     }
 
     if (!Array.isArray(args.components) || args.components.length === 0) {
@@ -200,7 +349,7 @@
       createSurface.dataModel = args.data;
     }
 
-    return {
+    const out = {
       kind: "pig.a2ui.v1",
       title: title,
       surfaceId: defaultSurfaceId,
@@ -211,6 +360,8 @@
         },
       ],
     };
+    if (handlers) out.handlers = handlers;
+    return out;
   }
 
   __pigHost.on("plugin.protocol", function (msg) {
@@ -231,6 +382,56 @@
       });
     } else if (msg.kind === "lifecycle.stop") {
       disposed = true;
+    } else if (msg.kind === "ui.invoke") {
+      const invokeBody = msg.body || {};
+      const requestId = msg.requestId || invokeBody.requestId || "";
+      if (!requestId) return;
+      const method = typeof invokeBody.method === "string" ? invokeBody.method.trim() : "";
+      if (method !== "runAction") {
+        post(
+          "ui.result",
+          "services",
+          {
+            requestId: requestId,
+            ok: false,
+            error: {
+              code: "not_found",
+              message: "UI method `" + method + "` is not registered",
+            },
+          },
+          requestId
+        );
+        return;
+      }
+      try {
+        const result = executeSandboxedAction(invokeBody.params);
+        post(
+          "ui.result",
+          "services",
+          {
+            requestId: requestId,
+            ok: true,
+            result: result,
+          },
+          requestId
+        );
+      } catch (err) {
+        const message =
+          err && typeof err.message === "string" ? err.message : String(err);
+        post(
+          "ui.result",
+          "services",
+          {
+            requestId: requestId,
+            ok: false,
+            error: {
+              code: "execution_error",
+              message: message,
+            },
+          },
+          requestId
+        );
+      }
     } else if (msg.kind === "tools.call") {
       const callBody = msg.body || {};
       const requestId = msg.requestId || callBody.request_id;

@@ -1,13 +1,17 @@
 import {
   A2uiSurface,
   A2uiStore,
+  BASIC_CATALOG_V1_ID,
   CatalogRegistry,
+  FunctionRegistry,
   createBasicCatalogRegistry,
   type DispatchedActionEnvelope,
   type RendererErrorEnvelope,
 } from "a2ui-nsh";
 import { Text, View, cleanup, computed, openUrl, signal, type JSX } from "nsh";
 import { Button } from "nsh/base";
+
+const PLUGIN_ID = "com.pigcode.ext.a2ui";
 
 // Structural subset of `pig/ui-plugin` API 1.0 so this extension compiles standalone.
 interface UiToolRenderItem {
@@ -35,6 +39,7 @@ interface PigUiApi {
       readonly item: () => UiToolRenderItem;
     }) => JSX.Element | null;
   }): () => void;
+  invokeBackend?<T = unknown>(pluginId: string, method: string, params?: unknown): Promise<T>;
   setDraft(text: string): void;
   sendMessage?(text: string): boolean;
   showNotice(message: string, kind?: "info" | "success" | "error"): void;
@@ -45,27 +50,39 @@ interface A2uiToolPayload {
   readonly title: string;
   readonly surfaceId: string;
   readonly messages: readonly Record<string, unknown>[];
+  readonly handlers?: Readonly<Record<string, string>>;
+}
+
+interface LocalActionResult {
+  readonly data?: Record<string, unknown>;
+  readonly messages?: readonly Record<string, unknown>[];
+  readonly notice?: string;
+  readonly replyToAgent?: string;
 }
 
 const EN = {
   badge: "A2UI",
+  local_badge: "Interactive",
   generating: "Generating interactive UI…",
   default_title: "Interactive UI",
   show_json: "JSON",
   hide_json: "Hide",
   action_sent: "Sent action \"{name}\"",
   action_drafted: "Filled draft with action \"{name}\"",
+  action_error: "Action \"{name}\" failed: {error}",
   render_error: "Could not render A2UI surface",
 } as const;
 
 const ZH_CN: Record<keyof typeof EN, string> = {
   badge: "A2UI",
+  local_badge: "本地交互",
   generating: "正在生成交互界面…",
   default_title: "交互界面",
   show_json: "JSON",
   hide_json: "收起",
   action_sent: "已发送操作「{name}」",
   action_drafted: "已将操作「{name}」填入输入框",
+  action_error: "执行「{name}」失败：{error}",
   render_error: "A2UI 界面渲染失败",
 };
 
@@ -80,6 +97,20 @@ function tr(locale: string, key: keyof typeof EN, vars?: Record<string, string>)
   return text;
 }
 
+function cloneJson<T>(value: T, fallback: T): T {
+  try {
+    return JSON.parse(JSON.stringify(value)) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function normalizePointer(path: unknown, fallback = "/"): string {
+  if (typeof path !== "string" || !path.trim()) return fallback;
+  const trimmed = path.trim();
+  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+}
+
 function parseA2uiOutput(raw: string): A2uiToolPayload | null {
   const trimmed = raw.trim();
   if (!trimmed.startsWith("{")) return null;
@@ -91,11 +122,22 @@ function parseA2uiOutput(raw: string): A2uiToolPayload | null {
       && Array.isArray(parsed.messages)
       && parsed.messages.length > 0
     ) {
+      let handlers: Record<string, string> | undefined;
+      if (parsed.handlers && typeof parsed.handlers === "object" && !Array.isArray(parsed.handlers)) {
+        const clean: Record<string, string> = {};
+        for (const [key, val] of Object.entries(parsed.handlers)) {
+          if (typeof val === "string" && val.trim()) {
+            clean[key] = val;
+          }
+        }
+        if (Object.keys(clean).length > 0) handlers = clean;
+      }
       return {
         kind: "pig.a2ui.v1",
         title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : "",
         surfaceId: typeof parsed.surfaceId === "string" && parsed.surfaceId.trim() ? parsed.surfaceId.trim() : "main",
         messages: parsed.messages as readonly Record<string, unknown>[],
+        ...(handlers ? { handlers } : {}),
       };
     }
   } catch {
@@ -134,6 +176,122 @@ function formatActionReply(title: string, envelope: DispatchedActionEnvelope): s
   return `[A2UI Action: ${action.name}]\n\`\`\`json\n${JSON.stringify(summary, null, 2)}\n\`\`\``;
 }
 
+function createLocalFunctionRegistry(
+  getStore: () => A2uiStore,
+  getSurfaceId: () => string,
+  getInitialData: () => Record<string, unknown>,
+): FunctionRegistry {
+  const fnRegistry = FunctionRegistry.withBasicV1();
+
+  const applyDataUpdate = (path: string, value: unknown) => {
+    const store = getStore();
+    store.processMessages([
+      {
+        version: "1.0",
+        updateDataModel: {
+          surfaceId: getSurfaceId(),
+          path,
+          value,
+        },
+      },
+    ]);
+  };
+
+  fnRegistry.register(BASIC_CATALOG_V1_ID, {
+    name: "setData",
+    returnType: "any",
+    allowedCallers: "rendererOrAgent",
+    requiresUserActivation: false,
+    execute(args) {
+      const path = normalizePointer(args.path, "/");
+      applyDataUpdate(path, args.value);
+      return args.value;
+    },
+  });
+
+  fnRegistry.register(BASIC_CATALOG_V1_ID, {
+    name: "toggle",
+    returnType: "boolean",
+    allowedCallers: "rendererOrAgent",
+    requiresUserActivation: false,
+    execute(args, ctx) {
+      const path = normalizePointer(args.path, "/");
+      const next = !Boolean(ctx.dataContext.get(path));
+      applyDataUpdate(path, next);
+      return next;
+    },
+  });
+
+  fnRegistry.register(BASIC_CATALOG_V1_ID, {
+    name: "increment",
+    returnType: "number",
+    allowedCallers: "rendererOrAgent",
+    requiresUserActivation: false,
+    execute(args, ctx) {
+      const path = normalizePointer(args.path, "/");
+      const current = Number(ctx.dataContext.get(path) ?? 0);
+      const step = typeof args.by === "number" && Number.isFinite(args.by) ? args.by : 1;
+      let next = (Number.isFinite(current) ? current : 0) + step;
+      if (typeof args.min === "number" && Number.isFinite(args.min)) next = Math.max(args.min, next);
+      if (typeof args.max === "number" && Number.isFinite(args.max)) next = Math.min(args.max, next);
+      applyDataUpdate(path, next);
+      return next;
+    },
+  });
+
+  fnRegistry.register(BASIC_CATALOG_V1_ID, {
+    name: "resetData",
+    returnType: "any",
+    allowedCallers: "rendererOrAgent",
+    requiresUserActivation: false,
+    execute() {
+      const snapshot = cloneJson(getInitialData(), {});
+      applyDataUpdate("/", snapshot);
+      return snapshot;
+    },
+  });
+
+  fnRegistry.register(BASIC_CATALOG_V1_ID, {
+    name: "stepTo",
+    returnType: "number",
+    allowedCallers: "rendererOrAgent",
+    requiresUserActivation: false,
+    execute(args, ctx) {
+      const stepsPath = normalizePointer(args.stepsPath, "/steps");
+      const indexPath = normalizePointer(args.indexPath, "/stepIndex");
+      const targetPath = normalizePointer(args.targetPath, "/current");
+      const steps = ctx.dataContext.get(stepsPath);
+      if (!Array.isArray(steps) || steps.length === 0) return 0;
+      const curIdx = Number(ctx.dataContext.get(indexPath) ?? 0);
+      let nextIdx = Number.isFinite(curIdx) ? curIdx : 0;
+      if (typeof args.index === "number" && Number.isFinite(args.index)) {
+        nextIdx = Math.trunc(args.index);
+      } else if (typeof args.delta === "number" && Number.isFinite(args.delta)) {
+        nextIdx += Math.trunc(args.delta);
+      }
+      nextIdx = Math.max(0, Math.min(steps.length - 1, nextIdx));
+      const frame = steps[nextIdx];
+      const store = getStore();
+      const surfaceId = getSurfaceId();
+      if (targetPath === "/" && frame && typeof frame === "object" && !Array.isArray(frame)) {
+        const root = cloneJson((ctx.dataContext.get("/") as Record<string, unknown>) ?? {}, {});
+        Object.assign(root, frame, { [indexPath.slice(1)]: nextIdx });
+        store.processMessages([
+          { version: "1.0", updateDataModel: { surfaceId, path: "/", value: root } },
+        ]);
+      } else {
+        store.processMessages([
+          { version: "1.0", updateDataModel: { surfaceId, path: indexPath, value: nextIdx } },
+          { version: "1.0", updateDataModel: { surfaceId, path: targetPath, value: frame } },
+        ]);
+      }
+      return nextIdx;
+    },
+  });
+
+  return fnRegistry;
+}
+
 function A2uiToolSurface(props: {
   readonly api: PigUiApi;
   readonly itemId: string;
@@ -142,11 +300,96 @@ function A2uiToolSurface(props: {
 }) {
   const showRaw = signal(false);
   const lastAction = signal<string | null>(null);
+  const actionError = signal<string | null>(null);
   const renderErrors = signal<string[]>([]);
   const registry = createBasicCatalogRegistry();
 
+  let initialDataSnapshot: Record<string, unknown> = {};
+  let activeStore!: A2uiStore;
+
+  const currentSurfaceId = (): string => {
+    const direct = activeStore.getSurface(props.payload.surfaceId);
+    if (direct) return direct.surface.id;
+    const all = activeStore.surfaces();
+    return all.length > 0 ? all[0]!.surface.id : props.payload.surfaceId;
+  };
+
+  const currentDataSnapshot = (): Record<string, unknown> => {
+    const surface = activeStore.getSurface(currentSurfaceId()) ?? activeStore.surfaces()[0];
+    const root = surface?.surface.dataModel.get("/");
+    return root && typeof root === "object" && !Array.isArray(root)
+      ? cloneJson(root as Record<string, unknown>, {})
+      : {};
+  };
+
+  const functionRegistry = createLocalFunctionRegistry(
+    () => activeStore,
+    currentSurfaceId,
+    () => initialDataSnapshot,
+  );
+
+  const runLocalHandler = async (
+    name: string,
+    code: string,
+    envelope: DispatchedActionEnvelope,
+  ) => {
+    actionError.set(null);
+    try {
+      if (!props.api.invokeBackend) {
+        throw new Error("Local action backend is unavailable");
+      }
+      const result = await props.api.invokeBackend<LocalActionResult>(
+        PLUGIN_ID,
+        "runAction",
+        {
+          action: name,
+          code,
+          data: currentDataSnapshot(),
+          context: envelope.action.context ?? {},
+          initialData: initialDataSnapshot,
+        },
+      );
+      if (activeStore.disposed) return;
+      const surfaceId = currentSurfaceId();
+      const updates: Record<string, unknown>[] = [];
+      if (result && result.data && typeof result.data === "object" && !Array.isArray(result.data)) {
+        updates.push({
+          version: "1.0",
+          updateDataModel: {
+            surfaceId,
+            path: "/",
+            value: result.data,
+          },
+        });
+      }
+      if (result && Array.isArray(result.messages) && result.messages.length > 0) {
+        updates.push(...result.messages);
+      }
+      if (updates.length > 0) {
+        activeStore.processMessages(updates);
+      }
+      if (result?.notice) {
+        props.api.showNotice(result.notice, "info");
+      }
+      if (result?.replyToAgent) {
+        const sent = props.api.sendMessage ? props.api.sendMessage(result.replyToAgent) : false;
+        if (sent) {
+          lastAction.set(name);
+          props.api.showNotice(tr(props.api.locale(), "action_sent", { name }), "success");
+        } else {
+          props.api.setDraft(result.replyToAgent);
+          props.api.showNotice(tr(props.api.locale(), "action_drafted", { name }), "info");
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      actionError.set(tr(props.api.locale(), "action_error", { name, error: msg }));
+    }
+  };
+
   const store = new A2uiStore({
     registry: CatalogRegistry.withBasicV1(),
+    functionRegistry,
     strictMode: false,
     locale: props.api.locale(),
     openUrl: (url: string) => {
@@ -158,6 +401,12 @@ function A2uiToolSurface(props: {
     },
     onAction: (envelope: DispatchedActionEnvelope) => {
       const name = envelope.action.name || "action";
+      const localCode = props.payload.handlers?.[name];
+      if (localCode) {
+        void runLocalHandler(name, localCode, envelope);
+        return;
+      }
+      actionError.set(null);
       const message = formatActionReply(props.payload.title, envelope);
       lastAction.set(name);
       const sent = props.api.sendMessage ? props.api.sendMessage(message) : false;
@@ -169,9 +418,11 @@ function A2uiToolSurface(props: {
       }
     },
   });
+  activeStore = store;
 
   try {
     store.processMessages(props.payload.messages);
+    initialDataSnapshot = currentDataSnapshot();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     renderErrors.set([msg]);
@@ -189,6 +440,7 @@ function A2uiToolSurface(props: {
   });
 
   const title = () => props.payload.title || tr(props.api.locale(), "default_title");
+  const hasLocalHandlers = () => Boolean(props.payload.handlers && Object.keys(props.payload.handlers).length > 0);
   const isMobile = props.api.host === "mobile";
 
   return (
@@ -209,6 +461,13 @@ function A2uiToolSurface(props: {
               {tr(props.api.locale(), "badge")}
             </Text>
           </View>
+          <If when={hasLocalHandlers()}>
+            <View class="rounded-full bg-accent px-2 py-0.5">
+              <Text class="text-[10px] font-medium text-muted-foreground">
+                {tr(props.api.locale(), "local_badge")}
+              </Text>
+            </View>
+          </If>
         </View>
         <Button
           testID={`a2ui-toggle-raw-${props.itemId}`}
@@ -233,7 +492,7 @@ function A2uiToolSurface(props: {
         )}
       </If>
 
-      {/* Surface errors if any */}
+      {/* Surface or local handler errors if any */}
       <If when={renderErrors().length > 0}>
         <View class="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2">
           <Text class="text-xs text-destructive">
@@ -241,8 +500,15 @@ function A2uiToolSurface(props: {
           </Text>
         </View>
       </If>
+      <If when={Boolean(actionError())}>
+        <View class="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2">
+          <Text class="text-xs text-destructive">
+            {actionError() ?? ""}
+          </Text>
+        </View>
+      </If>
 
-      {/* Subtle feedback badge after action */}
+      {/* Subtle feedback badge after action sent to chat */}
       <If when={Boolean(lastAction())}>
         <Text class="text-[11px] text-muted-foreground">
           {tr(props.api.locale(), "action_sent", { name: lastAction() ?? "" })}
