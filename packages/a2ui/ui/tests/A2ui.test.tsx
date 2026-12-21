@@ -40,3 +40,39 @@ test("supports local functionCall, sandboxed local handlers, and agent-routed ev
   const texts = app.texts();
   expect(texts.some((line) => line.includes("[A2UI Action: deploy_confirm]") && line.includes("\"step\": 1"))).toBe(true);
 });
+
+test("renders all 8 extended native components and drives local autoPlay to completion", async () => {
+  const app = await open("./A2ui.extended.fixture.tsx", {
+    width: 800,
+    height: 1200,
+    locale: "zh-CN",
+  });
+
+  await app.waitFor("id:a2ui-card-ext1");
+  const texts = app.texts();
+  expect(texts).toContain("扩展组件总览");
+  expect(texts).toContain("帧 0");
+  expect(texts).toContain("所有扩展组件均使用原生渲染");
+  expect(texts).toContain("演示进度");
+  expect(texts).toContain("原生柱状图");
+  expect(texts).toContain("原生画布演示");
+  expect(texts).toContain("语言评分");
+  expect(texts).toContain("Rust");
+  expect(texts).toContain("main.rs");
+  expect(texts).toContain("config.ts");
+  expect(texts).toContain("sent:0");
+
+  // Verify no validation/render errors occurred for any extended component
+  expect(texts.some((line) => line.includes("渲染失败"))).toBe(false);
+
+  // Trigger DataTable rowAction locally without sending to chat
+  await app.press("id:a2ui-ext1:tbl:row:0");
+  await app.waitFor("text:选中行: Rust");
+  expect(app.texts()).toContain("sent:0");
+
+  // Trigger toggleAutoPlay and confirm it ticks through tick() and stops automatically on stopAutoPlay
+  await app.press("text:自动播放");
+  await app.waitFor("text:播放完成", { timeout: 5000 });
+  expect(app.texts()).toContain("100%");
+  expect(app.texts()).toContain("sent:0");
+});

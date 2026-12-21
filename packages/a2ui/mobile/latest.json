@@ -4,10 +4,15 @@
   "platforms": {},
   "package": {
     "version": "1.0.0",
-    "build": 3,
-    "url": "a2ui-mobile-1.0.0-build3.nshpkg",
-    "sha256": "fb22ab9bae6a0325b48baba9d849d9dcce6eb09810a1337377e80adc0238d1ef",
-    "size": 2126606,
-    "minRuntime": "0.10.0"
+    "build": 4,
+    "url": "a2ui-mobile-1.0.0-build4.nshpkg",
+    "sha256": "47a1d8b463401172e4278215383dbec0bddb0d1535173b78bd2a2f1972d16e04",
+    "size": 2339705,
+    "minRuntime": "0.10.0",
+    "parts": [
+      "diff",
+      "editor",
+      "plot"
+    ]
   }
 }

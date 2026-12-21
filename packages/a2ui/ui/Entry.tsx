@@ -2,14 +2,17 @@ import {
   A2uiSurface,
   A2uiStore,
   BASIC_CATALOG_V1_ID,
-  CatalogRegistry,
   FunctionRegistry,
-  createBasicCatalogRegistry,
   type DispatchedActionEnvelope,
   type RendererErrorEnvelope,
 } from "a2ui-nsh";
 import { Text, View, cleanup, computed, openUrl, signal, type JSX } from "nsh";
 import { Button } from "nsh/base";
+import {
+  PIG_EXTENDED_CATALOG_ID,
+  createExtendedCatalogRegistry,
+  createExtendedComponentRegistry,
+} from "./extended-catalog";
 
 const PLUGIN_ID = "com.pigcode.ext.a2ui";
 
@@ -58,11 +61,13 @@ interface LocalActionResult {
   readonly messages?: readonly Record<string, unknown>[];
   readonly notice?: string;
   readonly replyToAgent?: string;
+  readonly stopAutoPlay?: boolean;
 }
 
 const EN = {
   badge: "A2UI",
   local_badge: "Interactive",
+  playing_badge: "Playing · Pause",
   generating: "Generating interactive UI…",
   default_title: "Interactive UI",
   show_json: "JSON",
@@ -76,6 +81,7 @@ const EN = {
 const ZH_CN: Record<keyof typeof EN, string> = {
   badge: "A2UI",
   local_badge: "本地交互",
+  playing_badge: "播放中 · 暂停",
   generating: "正在生成交互界面…",
   default_title: "交互界面",
   show_json: "JSON",
@@ -176,10 +182,24 @@ function formatActionReply(title: string, envelope: DispatchedActionEnvelope): s
   return `[A2UI Action: ${action.name}]\n\`\`\`json\n${JSON.stringify(summary, null, 2)}\n\`\`\``;
 }
 
+interface AutoPlayController {
+  readonly isRunning: () => boolean;
+  readonly start: (config: {
+    readonly action?: string;
+    readonly intervalMs?: number;
+    readonly runningPath?: string;
+    readonly stepsPath?: string;
+    readonly indexPath?: string;
+    readonly targetPath?: string;
+  }) => void;
+  readonly stop: (runningPath?: string) => void;
+}
+
 function createLocalFunctionRegistry(
   getStore: () => A2uiStore,
   getSurfaceId: () => string,
   getInitialData: () => Record<string, unknown>,
+  autoPlay: AutoPlayController,
 ): FunctionRegistry {
   const fnRegistry = FunctionRegistry.withBasicV1();
 
@@ -197,7 +217,14 @@ function createLocalFunctionRegistry(
     ]);
   };
 
-  fnRegistry.register(BASIC_CATALOG_V1_ID, {
+  const registerBoth = (
+    spec: Parameters<FunctionRegistry["register"]>[1],
+  ) => {
+    fnRegistry.register(BASIC_CATALOG_V1_ID, spec);
+    fnRegistry.register(PIG_EXTENDED_CATALOG_ID, spec);
+  };
+
+  registerBoth({
     name: "setData",
     returnType: "any",
     allowedCallers: "rendererOrAgent",
@@ -209,7 +236,7 @@ function createLocalFunctionRegistry(
     },
   });
 
-  fnRegistry.register(BASIC_CATALOG_V1_ID, {
+  registerBoth({
     name: "toggle",
     returnType: "boolean",
     allowedCallers: "rendererOrAgent",
@@ -222,7 +249,7 @@ function createLocalFunctionRegistry(
     },
   });
 
-  fnRegistry.register(BASIC_CATALOG_V1_ID, {
+  registerBoth({
     name: "increment",
     returnType: "number",
     allowedCallers: "rendererOrAgent",
@@ -239,19 +266,20 @@ function createLocalFunctionRegistry(
     },
   });
 
-  fnRegistry.register(BASIC_CATALOG_V1_ID, {
+  registerBoth({
     name: "resetData",
     returnType: "any",
     allowedCallers: "rendererOrAgent",
     requiresUserActivation: false,
     execute() {
+      autoPlay.stop();
       const snapshot = cloneJson(getInitialData(), {});
       applyDataUpdate("/", snapshot);
       return snapshot;
     },
   });
 
-  fnRegistry.register(BASIC_CATALOG_V1_ID, {
+  registerBoth({
     name: "stepTo",
     returnType: "number",
     allowedCallers: "rendererOrAgent",
@@ -289,6 +317,52 @@ function createLocalFunctionRegistry(
     },
   });
 
+  registerBoth({
+    name: "toggleAutoPlay",
+    returnType: "boolean",
+    allowedCallers: "rendererOrAgent",
+    requiresUserActivation: false,
+    execute(args) {
+      const runningPath = typeof args.runningPath === "string" ? args.runningPath : "/playing";
+      if (autoPlay.isRunning()) {
+        autoPlay.stop(runningPath);
+        return false;
+      }
+      autoPlay.start({
+        action: typeof args.action === "string" ? args.action : undefined,
+        intervalMs: typeof args.intervalMs === "number" ? args.intervalMs : undefined,
+        runningPath,
+        stepsPath: typeof args.stepsPath === "string" ? args.stepsPath : undefined,
+        indexPath: typeof args.indexPath === "string" ? args.indexPath : undefined,
+        targetPath: typeof args.targetPath === "string" ? args.targetPath : undefined,
+      });
+      return true;
+    },
+  });
+
+  registerBoth({
+    name: "setAutoPlay",
+    returnType: "boolean",
+    allowedCallers: "rendererOrAgent",
+    requiresUserActivation: false,
+    execute(args) {
+      const runningPath = typeof args.runningPath === "string" ? args.runningPath : "/playing";
+      if (!Boolean(args.running)) {
+        autoPlay.stop(runningPath);
+        return false;
+      }
+      autoPlay.start({
+        action: typeof args.action === "string" ? args.action : undefined,
+        intervalMs: typeof args.intervalMs === "number" ? args.intervalMs : undefined,
+        runningPath,
+        stepsPath: typeof args.stepsPath === "string" ? args.stepsPath : undefined,
+        indexPath: typeof args.indexPath === "string" ? args.indexPath : undefined,
+        targetPath: typeof args.targetPath === "string" ? args.targetPath : undefined,
+      });
+      return true;
+    },
+  });
+
   return fnRegistry;
 }
 
@@ -302,10 +376,13 @@ function A2uiToolSurface(props: {
   const lastAction = signal<string | null>(null);
   const actionError = signal<string | null>(null);
   const renderErrors = signal<string[]>([]);
-  const registry = createBasicCatalogRegistry();
+  const autoPlaying = signal(false);
 
   let initialDataSnapshot: Record<string, unknown> = {};
   let activeStore!: A2uiStore;
+  let timerHandle: ReturnType<typeof setInterval> | null = null;
+  let activeRunningPath = "/playing";
+  let tickInFlight = false;
 
   const currentSurfaceId = (): string => {
     const direct = activeStore.getSurface(props.payload.surfaceId);
@@ -322,17 +399,41 @@ function A2uiToolSurface(props: {
       : {};
   };
 
-  const functionRegistry = createLocalFunctionRegistry(
-    () => activeStore,
-    currentSurfaceId,
-    () => initialDataSnapshot,
-  );
+  const updatePlayingFlag = (path: string, playing: boolean) => {
+    if (!activeStore || activeStore.disposed) return;
+    try {
+      activeStore.processMessages([
+        {
+          version: "1.0",
+          updateDataModel: {
+            surfaceId: currentSurfaceId(),
+            path: normalizePointer(path, "/playing"),
+            value: playing,
+          },
+        },
+      ]);
+    } catch {
+      // Surface may not be initialized yet.
+    }
+  };
+
+  const stopAutoPlay = (runningPath?: string) => {
+    if (timerHandle !== null) {
+      clearInterval(timerHandle);
+      timerHandle = null;
+    }
+    const targetPath = runningPath ?? activeRunningPath;
+    if (autoPlaying()) {
+      autoPlaying.set(false);
+      updatePlayingFlag(targetPath, false);
+    }
+  };
 
   const runLocalHandler = async (
     name: string,
     code: string,
-    envelope: DispatchedActionEnvelope,
-  ) => {
+    context: Record<string, unknown>,
+  ): Promise<boolean> => {
     actionError.set(null);
     try {
       if (!props.api.invokeBackend) {
@@ -345,11 +446,11 @@ function A2uiToolSurface(props: {
           action: name,
           code,
           data: currentDataSnapshot(),
-          context: envelope.action.context ?? {},
+          context,
           initialData: initialDataSnapshot,
         },
       );
-      if (activeStore.disposed) return;
+      if (activeStore.disposed) return false;
       const surfaceId = currentSurfaceId();
       const updates: Record<string, unknown>[] = [];
       if (result && result.data && typeof result.data === "object" && !Array.isArray(result.data)) {
@@ -381,14 +482,131 @@ function A2uiToolSurface(props: {
           props.api.showNotice(tr(props.api.locale(), "action_drafted", { name }), "info");
         }
       }
+      if (
+        result?.stopAutoPlay === true
+        || result?.data?.done === true
+        || result?.data?.playing === false
+      ) {
+        stopAutoPlay();
+      }
+      return true;
     } catch (err) {
+      stopAutoPlay();
       const msg = err instanceof Error ? err.message : String(err);
       actionError.set(tr(props.api.locale(), "action_error", { name, error: msg }));
+      return false;
     }
   };
 
+  const dispatchAction = (
+    name: string,
+    context: Record<string, unknown>,
+    envelope?: DispatchedActionEnvelope,
+  ) => {
+    const localCode = props.payload.handlers?.[name];
+    if (localCode) {
+      void runLocalHandler(name, localCode, context);
+      return;
+    }
+    actionError.set(null);
+    const effectiveEnvelope: DispatchedActionEnvelope = envelope ?? {
+      version: "1.0",
+      action: {
+        name,
+        surfaceId: currentSurfaceId(),
+        sourceComponentId: name,
+        timestamp: new Date().toISOString(),
+        context,
+      },
+    };
+    const message = formatActionReply(props.payload.title, effectiveEnvelope);
+    lastAction.set(name);
+    const sent = props.api.sendMessage ? props.api.sendMessage(message) : false;
+    if (sent) {
+      props.api.showNotice(tr(props.api.locale(), "action_sent", { name }), "success");
+    } else {
+      props.api.setDraft(message);
+      props.api.showNotice(tr(props.api.locale(), "action_drafted", { name }), "info");
+    }
+  };
+
+  const autoPlayController: AutoPlayController = {
+    isRunning: () => autoPlaying(),
+    stop: stopAutoPlay,
+    start: (config) => {
+      stopAutoPlay();
+      const intervalMs = Math.max(120, Math.min(10_000, Math.trunc(config.intervalMs ?? 500)));
+      activeRunningPath = normalizePointer(config.runningPath, "/playing");
+      autoPlaying.set(true);
+      updatePlayingFlag(activeRunningPath, true);
+
+      const actionName = config.action?.trim();
+      const handlerCode = actionName ? props.payload.handlers?.[actionName] : undefined;
+
+      timerHandle = setInterval(() => {
+        if (activeStore.disposed || tickInFlight) return;
+        if (handlerCode && actionName) {
+          tickInFlight = true;
+          void runLocalHandler(actionName, handlerCode, { autoPlay: true }).finally(() => {
+            tickInFlight = false;
+          });
+          return;
+        }
+        if (config.stepsPath) {
+          const surface = activeStore.getSurface(currentSurfaceId()) ?? activeStore.surfaces()[0];
+          const stepsPath = normalizePointer(config.stepsPath, "/steps");
+          const indexPath = normalizePointer(config.indexPath, "/stepIndex");
+          const targetPath = normalizePointer(config.targetPath, "/current");
+          const steps = surface?.surface.dataModel.get(stepsPath);
+          if (!Array.isArray(steps) || steps.length === 0) {
+            stopAutoPlay();
+            return;
+          }
+          const curIdx = Number(surface?.surface.dataModel.get(indexPath) ?? 0);
+          const nextIdx = (Number.isFinite(curIdx) ? Math.trunc(curIdx) : 0) + 1;
+          if (nextIdx >= steps.length) {
+            stopAutoPlay();
+            return;
+          }
+          const frame = steps[nextIdx];
+          const surfaceId = currentSurfaceId();
+          if (targetPath === "/" && frame && typeof frame === "object" && !Array.isArray(frame)) {
+            const root = currentDataSnapshot();
+            Object.assign(root, frame, { [indexPath.slice(1)]: nextIdx });
+            activeStore.processMessages([
+              { version: "1.0", updateDataModel: { surfaceId, path: "/", value: root } },
+            ]);
+          } else {
+            activeStore.processMessages([
+              { version: "1.0", updateDataModel: { surfaceId, path: indexPath, value: nextIdx } },
+              { version: "1.0", updateDataModel: { surfaceId, path: targetPath, value: frame } },
+            ]);
+          }
+          if (nextIdx >= steps.length - 1) {
+            stopAutoPlay();
+          }
+          return;
+        }
+        stopAutoPlay();
+      }, intervalMs);
+    },
+  };
+
+  const registry = createExtendedComponentRegistry({
+    host: props.api.host,
+    locale: props.api.locale,
+    onCustomAction: (name, context) => dispatchAction(name, context),
+  });
+
+  const functionRegistry = createLocalFunctionRegistry(
+    () => activeStore,
+    currentSurfaceId,
+    () => initialDataSnapshot,
+    autoPlayController,
+  );
+
   const store = new A2uiStore({
-    registry: CatalogRegistry.withBasicV1(),
+    registry: createExtendedCatalogRegistry(),
     functionRegistry,
     strictMode: false,
     locale: props.api.locale(),
@@ -401,21 +619,7 @@ function A2uiToolSurface(props: {
     },
     onAction: (envelope: DispatchedActionEnvelope) => {
       const name = envelope.action.name || "action";
-      const localCode = props.payload.handlers?.[name];
-      if (localCode) {
-        void runLocalHandler(name, localCode, envelope);
-        return;
-      }
-      actionError.set(null);
-      const message = formatActionReply(props.payload.title, envelope);
-      lastAction.set(name);
-      const sent = props.api.sendMessage ? props.api.sendMessage(message) : false;
-      if (sent) {
-        props.api.showNotice(tr(props.api.locale(), "action_sent", { name }), "success");
-      } else {
-        props.api.setDraft(message);
-        props.api.showNotice(tr(props.api.locale(), "action_drafted", { name }), "info");
-      }
+      dispatchAction(name, (envelope.action.context ?? {}) as Record<string, unknown>, envelope);
     },
   });
   activeStore = store;
@@ -429,6 +633,7 @@ function A2uiToolSurface(props: {
   }
 
   cleanup(() => {
+    stopAutoPlay();
     store.dispose();
   });
 
@@ -467,6 +672,17 @@ function A2uiToolSurface(props: {
                 {tr(props.api.locale(), "local_badge")}
               </Text>
             </View>
+          </If>
+          <If when={autoPlaying()}>
+            <Button
+              testID={`a2ui-stop-autoplay-${props.itemId}`}
+              class="rounded-full bg-primary/15 px-2 py-0.5 hover:bg-primary/25"
+              onPress={() => stopAutoPlay()}
+            >
+              <Text class="text-[10px] font-medium text-primary">
+                {tr(props.api.locale(), "playing_badge")}
+              </Text>
+            </Button>
           </If>
         </View>
         <Button

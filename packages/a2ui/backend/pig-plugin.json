@@ -6,7 +6,7 @@
     "en": "Generative UI (A2UI)"
   },
   "version": "1.0.0",
-  "build": 3,
+  "build": 4,
   "backend": "index.js",
   "minHostVersion": "1.0.0",
   "protocols": {
@@ -24,13 +24,13 @@
   "contributions": {
     "api_version": 1,
     "description": {
-      "zh-CN": "让 Agent 通过 A2UI 1.0 协议在对话中渲染交互式原生 UI（表单、卡片、选择器、滑块、标签页等），用户点击按钮可将操作结果直接回传给 Agent",
-      "en": "Let the Agent render interactive native A2UI 1.0 surfaces (forms, cards, pickers, sliders, tabs, and action buttons) inline in chat and send user actions back to the Agent"
+      "zh-CN": "让 Agent 通过 A2UI 1.0 协议在对话中渲染交互式原生 UI（图表 Plot、画布 Canvas、数据表格、代码/Diff、进度条、树形视图、表单与本地动画交互），用户操作支持本地即时更新或回传 Agent",
+      "en": "Let the Agent render interactive native A2UI 1.0 surfaces (Plot charts, Canvas drawings, DataTable, Code/DiffView, Progress, Badge, Tree, forms, and local interactive animations) inline in chat"
     },
     "tools": [
       {
         "name": "RenderUi",
-        "description": "Render an interactive native A2UI 1.0 UI surface inline in the chat conversation. Use this when an interactive form, confirmation card, option picker, configuration panel, algorithm visualizer, calculator, checklist, or quiz is clearer than plain text. Pass either `components` (+ optional `data` and optional `handlers`) or a full A2UI 1.0 `messages` array. Components use A2UI 1.0 Basic Catalog (`Column`, `Row`, `Card`, `Text`, `Button`, `TextField`, `CheckBox`, `ChoicePicker`, `Slider`, `DateTimeInput`, `Tabs`, `List`, `Divider`, `Icon`, `Image`, `Modal`) with a root component `id: \"root\"` and `{ \"@path\": \"/field\" }` data bindings. For buttons that should update the UI locally without round-tripping to the LLM (such as Next Step, Reset, Shuffle, Filter, Calculate), define pure JS logic in `handlers[actionName]` (receives `(data, context, initialData, action)` and returns updated `data`, updating the card in-place) or use built-in local `action.functionCall` helpers (`setData`, `toggle`, `increment`, `resetData`, `stepTo`). Buttons whose `action.event.name` is not in `handlers` send their event back to the conversation.",
+        "description": "Render an interactive native A2UI 1.0 UI surface inline in the chat conversation. Use this when an interactive chart, algorithm visualizer, diagram, table, code/config generator, diff review, dashboard, form, confirmation card, calculator, or quiz is clearer than plain text. Pass either `components` (+ optional `data` and optional `handlers`) or a full A2UI 1.0 `messages` array. Supports all A2UI 1.0 Basic Catalog components (`Column`, `Row`, `Card`, `Text`, `Button`, `TextField`, `CheckBox`, `ChoicePicker`, `Slider`, `DateTimeInput`, `Tabs`, `List`, `Divider`, `Icon`, `Image`, `Modal`) PLUS native extended components: `Plot` (bar/line/area/scatter/pie/donut charts), `Canvas` (declarative 2D shapes: rect/circle/ellipse/line/polyline/polygon/arc/path/text), `DataTable` (sortable table with optional `rowAction`), `Code` (syntax-highlighted code with Copy button), `DiffView` (native split/unified diff), `Progress` (linear bar with label/tone), `Badge` (semantic pill or Callout when `description` is set), and `Tree` (collapsible tree with optional `selectAction`). For instant in-place updates without round-tripping to the LLM, define pure JS logic in `handlers[actionName]` (receives `(data, context, initialData, action)` and returns updated `data` or `{ data, notice?, replyToAgent?, stopAutoPlay? }`) or use built-in local `action.functionCall` helpers (`setData`, `toggle`, `increment`, `resetData`, `stepTo`, `toggleAutoPlay`, `setAutoPlay`). Buttons without a local handler send their event back to the conversation.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -44,7 +44,7 @@
             },
             "components": {
               "type": "array",
-              "description": "Flat array of A2UI 1.0 Basic Catalog component objects. Must include one component with `id: \"root\"` and `component: \"Column\" | \"Card\" | ...`.",
+              "description": "Flat array of A2UI 1.0 Basic + Extended Catalog component objects (`Plot`, `Canvas`, `DataTable`, `Code`, `DiffView`, `Progress`, `Badge`, `Tree`, `Column`, `Row`, `Button`, etc.). Must include one component with `id: \"root\"`.",
               "items": {
                 "type": "object"
               }
@@ -55,7 +55,7 @@
             },
             "handlers": {
               "type": "object",
-              "description": "Optional map of local action names to pure JavaScript handler bodies (`(data, context, initialData, action) => nextData`). Matching button events run locally in an isolated QuickJS sandbox and update the card's dataModel in-place without calling the LLM. Mutate `data` or return new `data` (or `{ data, notice?, replyToAgent? }`).",
+              "description": "Optional map of local action names to pure JavaScript handler bodies (`(data, context, initialData, action) => nextData`). Matching button/row/tree events run locally in an isolated QuickJS sandbox and update the card's dataModel in-place without calling the LLM. Mutate `data` or return new `data` (or `{ data, notice?, replyToAgent?, stopAutoPlay? }`).",
               "additionalProperties": {
                 "type": "string"
               }

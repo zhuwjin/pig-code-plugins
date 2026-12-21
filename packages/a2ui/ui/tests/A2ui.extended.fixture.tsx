@@ -1,0 +1,245 @@
+import { Scroll, Text, View, mount, signal } from "nsh";
+import activate from "../Entry";
+
+function ExtendedFixture() {
+  const sentMessages = signal<string[]>([]);
+  let renderer = null as ((props: any) => any) | null;
+
+  activate({
+    host: "desktop",
+    locale: () => "zh-CN",
+    currentSession: () => ({ id: "s1", running: false }),
+    registerToolRenderer(contribution) {
+      renderer = contribution.render;
+      return () => {};
+    },
+    async invokeBackend(_pluginId: string, method: string, params?: unknown) {
+      const p = (params ?? {}) as {
+        action: string;
+        data: Record<string, unknown>;
+        context?: Record<string, unknown>;
+      };
+      if (method === "runAction" && p.action === "tick") {
+        const step = Number(p.data.step ?? 0) + 1;
+        const done = step >= 2;
+        return {
+          data: {
+            ...p.data,
+            step,
+            progress: step * 50,
+            status: done ? "播放完成" : `帧 ${step}`,
+            done,
+            bars: [
+              { label: "A", value: step * 3, color: done ? "sorted" : "compare" },
+              { label: "B", value: 9 - step * 2, color: "default" },
+            ],
+            shapes: [
+              { type: "rect", x: 10 + step * 20, y: 20, width: 60, height: 30, radius: 6, fill: "primary" },
+              { type: "circle", x: 140, y: 50, r: 16, fill: "chart-2" },
+              { type: "text", x: 140, y: 50, text: String(step), fill: "background", align: "center" },
+            ],
+          },
+          ...(done ? { stopAutoPlay: true } : {}),
+        } as any;
+      }
+      if (method === "runAction" && p.action === "pick_row") {
+        const row = (p.context?.row ?? {}) as Record<string, unknown>;
+        return {
+          data: {
+            ...p.data,
+            selectedSummary: `选中行: ${String(row.name ?? "")}`,
+          },
+        } as any;
+      }
+      if (method === "runAction" && p.action === "pick_tree") {
+        return {
+          data: {
+            ...p.data,
+            selectedSummary: `选中节点: ${String(p.context?.label ?? "")}`,
+          },
+        } as any;
+      }
+      return { data: p.data } as any;
+    },
+    setDraft() {},
+    sendMessage(text: string) {
+      sentMessages.update((prev) => [...prev, text]);
+      return true;
+    },
+    showNotice() {},
+  });
+
+  const payload = JSON.stringify({
+    kind: "pig.a2ui.v1",
+    title: "扩展组件总览",
+    surfaceId: "ext",
+    handlers: {
+      tick: "return data;",
+      pick_row: "return data;",
+      pick_tree: "return data;",
+    },
+    messages: [
+      {
+        version: "1.0",
+        createSurface: {
+          surfaceId: "ext",
+          catalogId: "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+          dataModel: {
+            step: 0,
+            progress: 0,
+            playing: false,
+            done: false,
+            status: "帧 0",
+            selectedSummary: "未选择",
+            bars: [
+              { label: "A", value: 4, color: "compare" },
+              { label: "B", value: 8, color: "sorted" },
+            ],
+            shapes: [
+              { type: "rect", x: 10, y: 20, width: 60, height: 30, radius: 6, fill: "primary" },
+              { type: "line", x1: 70, y1: 35, x2: 120, y2: 50, stroke: "muted", lineWidth: 2 },
+              { type: "circle", x: 140, y: 50, r: 16, fill: "chart-2" },
+              { type: "path", d: "M 200 20 L 230 60 L 170 60 Z", fill: "chart-4" },
+              { type: "text", x: 140, y: 50, text: "0", fill: "background", align: "center" },
+            ],
+            rows: [
+              { name: "Rust", score: 98 },
+              { name: "TypeScript", score: 92 },
+            ],
+            code: "fn main() {\n    println!(\"hello\");\n}",
+            oldCode: "const mode = 'dev';\n",
+            newCode: "const mode = 'prod';\n",
+            tree: [
+              {
+                id: "src",
+                label: "src",
+                badge: "dir",
+                children: [
+                  { id: "main", label: "main.rs", badge: "1.2KB" },
+                ],
+              },
+            ],
+          },
+          components: [
+            {
+              id: "root",
+              component: "Column",
+              children: [
+                "status_badge",
+                "callout_badge",
+                "prog",
+                "play_btn",
+                "bar_plot",
+                "draw_canvas",
+                "tbl",
+                "sel_txt",
+                "code_view",
+                "diff_view",
+                "file_tree",
+              ],
+            },
+            { id: "status_badge", component: "Badge", text: { "@path": "/status" }, tone: "info" },
+            {
+              id: "callout_badge",
+              component: "Badge",
+              text: "提示",
+              description: "所有扩展组件均使用原生渲染",
+              tone: "success",
+            },
+            { id: "prog", component: "Progress", label: "演示进度", value: { "@path": "/progress" }, tone: "success" },
+            {
+              id: "play_btn",
+              component: "Button",
+              child: "play_lbl",
+              variant: "primary",
+              action: {
+                functionCall: {
+                  "@call": "toggleAutoPlay",
+                  args: { action: "tick", intervalMs: 120, runningPath: "/playing" },
+                },
+              },
+            },
+            { id: "play_lbl", component: "Text", text: "自动播放" },
+            {
+              id: "bar_plot",
+              component: "Plot",
+              kind: "bar",
+              title: "原生柱状图",
+              data: { "@path": "/bars" },
+              yDomain: [0, 10],
+              height: 150,
+              showLabels: true,
+            },
+            {
+              id: "draw_canvas",
+              component: "Canvas",
+              width: 300,
+              height: 100,
+              showGrid: true,
+              caption: "原生画布演示",
+              shapes: { "@path": "/shapes" },
+            },
+            {
+              id: "tbl",
+              component: "DataTable",
+              caption: "语言评分",
+              columns: [
+                { key: "name", label: "语言" },
+                { key: "score", label: "评分", align: "right" },
+              ],
+              rows: { "@path": "/rows" },
+              rowAction: { name: "pick_row" },
+            },
+            { id: "sel_txt", component: "Text", text: { "@path": "/selectedSummary" } },
+            {
+              id: "code_view",
+              component: "Code",
+              filename: "main.rs",
+              language: "rust",
+              code: { "@path": "/code" },
+            },
+            {
+              id: "diff_view",
+              component: "DiffView",
+              filename: "config.ts",
+              language: "typescript",
+              oldValue: { "@path": "/oldCode" },
+              newValue: { "@path": "/newCode" },
+            },
+            {
+              id: "file_tree",
+              component: "Tree",
+              items: { "@path": "/tree" },
+              expandAll: true,
+              height: 120,
+              selectAction: { name: "pick_tree" },
+            },
+          ],
+        },
+      },
+    ],
+  });
+
+  return (
+    <Scroll class="flex-1 bg-background p-4">
+      <View class="gap-3">
+        {renderer?.({
+          api: {},
+          extensionId: "com.pigcode.ext.a2ui",
+          item: () => ({
+            id: "ext1",
+            tool: "RenderUi",
+            summary: "RenderUi",
+            detail: "{}",
+            output: payload,
+            status: "done",
+            approvalPending: false,
+          }),
+        })}
+        <Text testID="ext-sent">{`sent:${sentMessages().length}`}</Text>
+      </View>
+    </Scroll>
+  );
+}
+
+mount(() => <ExtendedFixture />);

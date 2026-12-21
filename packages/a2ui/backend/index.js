@@ -169,13 +169,19 @@
 
   function isStructuredActionOutcome(value) {
     if (!isPlainObject(value)) return false;
-    const allowed = { data: true, messages: true, notice: true, replyToAgent: true };
+    const allowed = { data: true, messages: true, notice: true, replyToAgent: true, stopAutoPlay: true };
     const keys = Object.keys(value);
     if (keys.length === 0) return false;
     let hasEnvelopeField = false;
     for (let i = 0; i < keys.length; i += 1) {
       if (!allowed[keys[i]]) return false;
-      if (keys[i] === "data" || keys[i] === "messages" || keys[i] === "notice" || keys[i] === "replyToAgent") {
+      if (
+        keys[i] === "data" ||
+        keys[i] === "messages" ||
+        keys[i] === "notice" ||
+        keys[i] === "replyToAgent" ||
+        keys[i] === "stopAutoPlay"
+      ) {
         hasEnvelopeField = true;
       }
     }
@@ -187,6 +193,8 @@
       value.notice === undefined || typeof value.notice === "string"
     ) && (
       value.replyToAgent === undefined || typeof value.replyToAgent === "string"
+    ) && (
+      value.stopAutoPlay === undefined || typeof value.stopAutoPlay === "boolean"
     );
   }
 
@@ -240,6 +248,9 @@
       }
       if (typeof returned.replyToAgent === "string" && returned.replyToAgent.trim()) {
         outcome.replyToAgent = returned.replyToAgent.trim();
+      }
+      if (returned.stopAutoPlay === true) {
+        outcome.stopAutoPlay = true;
       }
     } else if (isPlainObject(returned)) {
       outcome = { data: returned };
