@@ -1,6 +1,6 @@
 ---
 name: generative-ui
-description: Render interactive native A2UI 1.0 user interfaces inline in chat using the RenderUi tool (interactive Graph diagrams, Plot charts, Canvas drawings, DataTable, Code, DiffView, Progress, Badge/Callout, Tree, forms, dashboards, step-by-step algorithm visualizers with auto-play). Use when an interactive widget communicates or collects structured user input better than plain Markdown.
+description: Render interactive native A2UI 1.0 user interfaces inline in chat using the RenderUi tool (interactive Flow architecture/flowcharts, Graph network explorer, Plot charts, Canvas drawings, DataTable, Code, DiffView, Progress, Badge/Callout, Tree, forms, dashboards, step-by-step algorithm visualizers with auto-play). Use when an interactive widget communicates or collects structured user input better than plain Markdown.
 ---
 
 # Generative UI (A2UI 1.0 + Native Extensions)
@@ -26,19 +26,26 @@ When the `RenderUi` tool is available, you can render rich, native, interactive 
 
 ## Native Extended Components (Recommended!)
 
-All 9 native components work seamlessly alongside Basic Catalog components on both Desktop and Mobile and support `{ "@path": "/..." }` bindings:
+All 10 native components work seamlessly alongside Basic Catalog components on both Desktop and Mobile and support `{ "@path": "/..." }` bindings:
 
-- **`Graph`** (Interactive auto-layout graph powered by `nsh-graph` — **prefer this over `Canvas` or ASCII/Mermaid diagrams** for architecture diagrams, dependency graphs, knowledge graphs, state machines, call graphs, and flowcharts because it lays out nodes automatically with zero manual `(x, y)` coordinates, and supports drag, pan, zoom, layout switching, and tooltips):
+- **`Flow`** (Interactive node-and-edge canvas powered by `nsh-flow` — **STRONGLY PREFERRED for layered architecture diagrams, system diagrams, flowcharts, workflows, CI/CD pipelines, and state machines**! Renders crisp rectangular rounded cards with colored accent bars, automatic layer bands when nodes set `group`, orthogonal `smoothStep` or `bezier` arrows with background-pill edge labels, drag/pan/zoom, vertical/horizontal toggle, and zero manual `(x, y)` coordinates required):
+  - Props:
+    - `nodes`: `[{ id, label, subtitle?, badge?, group?, color?, x?, y?, width?, height? }]` (assign `group` such as `"Client Layer"`, `"Gateway"`, `"Services"`, `"Data"` in top-to-bottom order to auto-generate clean horizontal layer bands!)
+    - `edges`: `[{ source, target, label?, kind?: "smoothStep"|"bezier"|"step"|"straight", animated?, color?, arrow? }]` (aliases `from`/`to` -> `source`/`target`, `caption` -> `label`)
+    - `direction?`: `"TB"` (default, top-to-bottom layers) | `"LR"` (left-to-right pipeline)
+    - `edgeKind?`: `"smoothStep"` (default) | `"bezier"` | `"step"` | `"straight"`
+    - `title?`, `height?`, `background?` (`"dots"` | `"lines"` | `"cross"` | `"none"`), `animated?`, `showMiniMap?`, `showControls?`, `showToolbar?`, `nodeAction?` (`{ name }` on double-click), `selectAction?` (`{ name }` on click).
+- **`Graph`** (Interactive circle-node network / knowledge graph powered by `nsh-graph` — best for dense entity relationships, social/citation/dependency networks, and cluster exploration; for boxy architecture diagrams or flowcharts, prefer **`Flow`**):
   - Props:
     - `nodes`: `[{ id, caption?, category?, group?, color?, size?, pinned? }]` (aliases `label`/`name` -> `caption`, `type` -> `category`)
     - `edges`: `[{ from, to, caption?, color?, width? }]` (aliases `source`/`target` -> `from`/`to`, `label` -> `caption`)
-    - `layout?`: `"hierarchical"` | `"force"` | `"circular"` | `"grid"` (use `"hierarchical"` for architecture/flowcharts/DAGs, `"force"` for knowledge/dependency networks)
+    - `layout?`: `"force"` (default, best for networks) | `"hierarchical"` | `"circular"` | `"grid"`
     - `direction?`: `"down"` (`"TB"`) | `"right"` (`"LR"`) | `"up"` (`"BT"`) | `"left"` (`"RL"`) (for hierarchical layout)
-    - `title?`, `height?` (default `320` desktop / `260` mobile), `colorBy?` (`"category"` | `"group"`), `labelMode?` (`"always"` | `"auto"` | `"never"`), `arrows?` (default `true`), `edgeLabels?` (auto-enabled when edges have captions), `groupHulls?` (auto-enabled when nodes have `group`), `showLegend?` (default `true`), `showToolbar?` (default `true`, includes layout switcher + zoom/fit), `nodeAction?` (`{ name }` fired on double-click/Enter), `selectAction?` (`{ name }` fired when selecting a node/edge/group).
+    - `title?`, `height?` (default `360` desktop / `280` mobile), `colorBy?` (`"category"` | `"group"`), `labelMode?` (`"always"` | `"auto"` | `"never"`), `arrows?` (default `true`), `edgeLabels?` (default `false`, toggleable in toolbar), `groupHulls?` (auto-enabled in force layout when nodes have `group`, toggleable in toolbar), `showLegend?` (default `true`), `showToolbar?` (default `true`), `nodeAction?` (`{ name }` fired on double-click/Enter), `selectAction?` (`{ name }` fired when selecting a node/edge/group).
 - **`Plot`** (Native GPU-accelerated charts — prefer this over ASCII bars!):
   - Props: `kind` (`"bar"` | `"line"` | `"area"` | `"scatter"` | `"pie"` | `"donut"`), `data` (`[{ label, value, color?, x?, r? }]` or `number[]`), `xField?`, `yField?`, `colorField?`, `height?` (default `220`), `title?`, `showGrid?`, `showAxes?`, `showLabels?`, `horizontal?`, `curve?` (`"natural"` | `"linear"` | `"stepAfter"`), `yDomain?` (`[min, max]`, great for keeping sorting bars steady!), `interactive?` (default `true`, shows hover tooltip).
   - Semantic `color` names: `"default"`, `"primary"`, `"compare"` (amber), `"swap"` / `"danger"` (red), `"sorted"` / `"success"` (green), `"muted"`, `"chart-1"`..`"chart-5"`, or any CSS `#hex` color.
-- **`Canvas`** (Declarative 2D drawing surface — ideal for custom geometry, physics simulations, game boards, coordinate diagrams; for node-and-edge diagrams, prefer `Graph`):
+- **`Canvas`** (Declarative 2D drawing surface with automatic aspect-preserving fit — ideal for custom geometry, physics simulations, game boards, coordinate diagrams; for architecture diagrams & flowcharts prefer **`Flow`**, and for network graphs prefer **`Graph`**):
   - Props: `width?` (virtual coordinate width, default `400`), `height?` (default `220`), `background?`, `showGrid?`, `caption?`, `shapes` (array bound to `{ "@path": "/shapes" }`).
   - Supported shape objects:
     - `{ "type": "rect", "x": 10, "y": 10, "width": 80, "height": 40, "radius": 8, "fill": "primary", "stroke": "border", "lineWidth": 1.5, "opacity": 0.9 }`
@@ -114,5 +121,5 @@ All 9 native components work seamlessly alongside Basic Catalog components on bo
 1. Always include a component with `"id": "root"`.
 2. Keep `components` flat and reference children by component `id` (`snake_case` or `camelCase`, no hyphens).
 3. Bind dynamic values with `{ "@path": "/key" }` and initialize all referenced keys in `data`.
-4. Prefer native `Graph`, `Plot`, `Canvas`, `DataTable`, `Code`, `DiffView`, `Progress`, `Badge`, and `Tree` over ASCII art, static Mermaid text blocks, or raw text tables.
+4. Prefer native `Flow`, `Graph`, `Plot`, `Canvas`, `DataTable`, `Code`, `DiffView`, `Progress`, `Badge`, and `Tree` over ASCII art, static Mermaid text blocks, or raw text tables. Use `Flow` for boxy layered architecture diagrams and flowcharts; use `Graph` for dense circle-node networks.
 5. Use `handlers` and `toggleAutoPlay` for interactive demos and generators so users get instant in-place feedback without waiting for another LLM turn.

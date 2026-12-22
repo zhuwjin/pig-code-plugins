@@ -20,6 +20,7 @@ import {
   Scroll,
   Text,
   View,
+  cleanup,
   computed,
   effect,
   signal,
@@ -27,6 +28,19 @@ import {
   type CanvasRenderingContext2D,
   type JSX,
 } from "nsh";
+import {
+  Controller as FlowController,
+  NshFlowBackground,
+  NshFlowControls,
+  NshFlowHandle,
+  NshFlowMiniMap,
+  NshFlowView,
+  type BackgroundVariant,
+  type ControllerEdge,
+  type ControllerNode,
+  type EdgeKind,
+  type NodeRender,
+} from "nsh-flow";
 import {
   GraphLegend,
   GraphView,
@@ -208,6 +222,21 @@ const EXTENDED_COMPONENT_SCHEMAS: Readonly<Record<string, JsonObject>> = {
     "nodeAction",
     "selectAction",
   ]),
+  Flow: dynamicComponentSchema([
+    "nodes",
+    "edges",
+    "direction",
+    "edgeKind",
+    "title",
+    "height",
+    "background",
+    "showMiniMap",
+    "showControls",
+    "showToolbar",
+    "animated",
+    "nodeAction",
+    "selectAction",
+  ]),
 };
 
 export const EXTENDED_COMPONENT_NAMES = [
@@ -220,6 +249,7 @@ export const EXTENDED_COMPONENT_NAMES = [
   "Badge",
   "Tree",
   "Graph",
+  "Flow",
 ] as const;
 
 export function createExtendedCatalogRegistry(): CatalogRegistry {
@@ -823,6 +853,83 @@ function drawShape(cx: CanvasRenderingContext2D, shape: CanvasShape): void {
   cx.restore();
 }
 
+function measureCanvasBounds(
+  shapes: readonly CanvasShape[],
+  baseWidth: number,
+  baseHeight: number,
+): { vw: number; vh: number } {
+  let maxX = baseWidth;
+  let maxY = baseHeight;
+  for (let i = 0; i < shapes.length; i += 1) {
+    const s = shapes[i]!;
+    const type = (s.type ?? "").toLowerCase();
+    let right = 0;
+    let bottom = 0;
+    switch (type) {
+      case "rect":
+      case "roundrect": {
+        const x = Number(s.x ?? 0);
+        const y = Number(s.y ?? 0);
+        const w = Number(s.width ?? 0);
+        const h = Number(s.height ?? 0);
+        if (Number.isFinite(x) && Number.isFinite(w)) right = x + Math.max(0, w);
+        if (Number.isFinite(y) && Number.isFinite(h)) bottom = y + Math.max(0, h);
+        break;
+      }
+      case "circle":
+      case "arc": {
+        const x = Number(s.x ?? 0);
+        const y = Number(s.y ?? 0);
+        const r = Math.max(0, Number(s.r ?? s.radius ?? 0));
+        if (Number.isFinite(x) && Number.isFinite(r)) right = x + r;
+        if (Number.isFinite(y) && Number.isFinite(r)) bottom = y + r;
+        break;
+      }
+      case "ellipse": {
+        const x = Number(s.x ?? 0);
+        const y = Number(s.y ?? 0);
+        const rx = Math.max(0, Number(s.rx ?? s.r ?? 0));
+        const ry = Math.max(0, Number(s.ry ?? s.r ?? 0));
+        if (Number.isFinite(x) && Number.isFinite(rx)) right = x + rx;
+        if (Number.isFinite(y) && Number.isFinite(ry)) bottom = y + ry;
+        break;
+      }
+      case "line": {
+        const x1 = Number(s.x1 ?? 0);
+        const y1 = Number(s.y1 ?? 0);
+        const x2 = Number(s.x2 ?? 0);
+        const y2 = Number(s.y2 ?? 0);
+        if (Number.isFinite(x1) && Number.isFinite(x2)) right = Math.max(x1, x2);
+        if (Number.isFinite(y1) && Number.isFinite(y2)) bottom = Math.max(y1, y2);
+        break;
+      }
+      case "polyline":
+      case "polygon": {
+        const pts = parsePoints(s.points);
+        for (let j = 0; j < pts.length; j += 1) {
+          if (pts[j]![0] > right) right = pts[j]![0];
+          if (pts[j]![1] > bottom) bottom = pts[j]![1];
+        }
+        break;
+      }
+      case "text": {
+        const x = Number(s.x ?? 0);
+        const y = Number(s.y ?? 0);
+        const fontSize = clamp(Number(s.fontSize ?? 12), 8, 64);
+        if (Number.isFinite(x)) right = x + fontSize;
+        if (Number.isFinite(y)) bottom = y + fontSize;
+        break;
+      }
+    }
+    if (right > maxX) maxX = right + 12;
+    if (bottom > maxY) maxY = bottom + 12;
+  }
+  return {
+    vw: clamp(Math.ceil(maxX), 100, 2400),
+    vh: clamp(Math.ceil(maxY), 80, 2400),
+  };
+}
+
 function createCanvasRenderer(): A2uiComponentRenderer {
   return function PigCanvas(props: A2uiComponentProps): JSX.Element {
     const shapesProp = props.bridge.prop("shapes");
@@ -833,14 +940,28 @@ function createCanvasRenderer(): A2uiComponentRenderer {
     const captionProp = props.bridge.prop("caption");
     const weightProp = props.bridge.prop("weight");
 
-    const logicalWidth = computed(() => clamp(unwrapNumber(widthProp()) ?? 400, 100, 2000));
-    const logicalHeight = computed(() => clamp(unwrapNumber(heightProp()) ?? 220, 80, 520));
+    const measuredWidth = signal(0);
+
+    const logicalWidth = computed(() => clamp(unwrapNumber(widthProp()) ?? 400, 100, 2400));
+    const logicalHeight = computed(() => clamp(unwrapNumber(heightProp()) ?? 220, 80, 2400));
     const showGrid = computed(() => unwrapBoolean(showGridProp()) ?? false);
     const caption = computed(() => unwrapOptionalString(captionProp()) ?? "");
     const shapes = computed<CanvasShape[]>(() => {
       const raw = unwrapBinding(shapesProp());
       if (!Array.isArray(raw)) return [];
       return raw.filter((item): item is CanvasShape => Boolean(item && typeof item === "object" && !Array.isArray(item)));
+    });
+    const bounds = computed(() =>
+      measureCanvasBounds(shapes(), logicalWidth(), logicalHeight()),
+    );
+    const displayHeight = computed(() => {
+      const { vw, vh } = bounds();
+      const cw = measuredWidth();
+      if (cw > 0) {
+        const aspectHeight = Math.round((cw * vh) / vw);
+        return clamp(aspectHeight, 100, 860);
+      }
+      return clamp(vh, 100, 760);
     });
 
     return (
@@ -849,58 +970,70 @@ function createCanvasRenderer(): A2uiComponentRenderer {
         style={weightStyle(weightProp())}
         class="w-full gap-1.5 rounded-lg border border-border/60 bg-background/40 p-2.5"
       >
-        <Canvas
-          testID={`${props.testId}:canvas`}
-          role="image"
-          accessibilityLabel={caption() || "Canvas"}
-          style={{ width: "100%", height: logicalHeight() }}
-          draw={(cx, size) => {
-            const w = size.width > 0 ? size.width : logicalWidth();
-            const h = size.height > 0 ? size.height : logicalHeight();
-            cx.clearRect(0, 0, w, h);
-
-            const bg = unwrapOptionalString(backgroundProp());
-            if (bg && bg !== "transparent") {
-              cx.fillStyle = resolveColor(bg);
-              cx.fillRect(0, 0, w, h);
+        <View
+          class="w-full overflow-hidden rounded-md"
+          onLayout={(e) => {
+            const w = e.bounds.size.width;
+            if (w > 0 && Math.abs(w - measuredWidth()) >= 2) {
+              measuredWidth.set(w);
             }
+          }}
+        >
+          <Canvas
+            testID={`${props.testId}:canvas`}
+            role="image"
+            accessibilityLabel={caption() || "Canvas"}
+            style={{ width: "100%", height: displayHeight() }}
+            draw={(cx, size) => {
+              const { vw, vh } = bounds();
+              const w = size.width > 0 ? size.width : vw;
+              const h = size.height > 0 ? size.height : vh;
+              cx.clearRect(0, 0, w, h);
 
-            const vw = logicalWidth();
-            const vh = logicalHeight();
-            const sx = w / vw;
-            const sy = h / vh;
-
-            cx.save();
-            cx.scale(sx, sy);
-
-            if (showGrid()) {
-              cx.save();
-              cx.strokeStyle = String(token("border"));
-              cx.globalAlpha = 0.35;
-              cx.lineWidth = 1;
-              const step = 40;
-              for (let x = step; x < vw; x += step) {
-                cx.beginPath();
-                cx.moveTo(x, 0);
-                cx.lineTo(x, vh);
-                cx.stroke();
+              const bg = unwrapOptionalString(backgroundProp());
+              if (bg && bg !== "transparent") {
+                cx.fillStyle = resolveColor(bg);
+                cx.fillRect(0, 0, w, h);
               }
-              for (let y = step; y < vh; y += step) {
-                cx.beginPath();
-                cx.moveTo(0, y);
-                cx.lineTo(vw, y);
-                cx.stroke();
+
+              // Uniform aspect-preserving fit centered inside the canvas so diagrams never distort or clip.
+              const scale = Math.min(w / vw, h / vh);
+              const offsetX = (w - vw * scale) / 2;
+              const offsetY = (h - vh * scale) / 2;
+
+              cx.save();
+              cx.translate(offsetX, offsetY);
+              cx.scale(scale, scale);
+
+              if (showGrid()) {
+                cx.save();
+                cx.strokeStyle = String(token("border"));
+                cx.globalAlpha = 0.35;
+                cx.lineWidth = 1;
+                const step = 40;
+                for (let x = step; x < vw; x += step) {
+                  cx.beginPath();
+                  cx.moveTo(x, 0);
+                  cx.lineTo(x, vh);
+                  cx.stroke();
+                }
+                for (let y = step; y < vh; y += step) {
+                  cx.beginPath();
+                  cx.moveTo(0, y);
+                  cx.lineTo(vw, y);
+                  cx.stroke();
+                }
+                cx.restore();
+              }
+
+              const list = shapes();
+              for (let i = 0; i < list.length; i += 1) {
+                drawShape(cx, list[i]!);
               }
               cx.restore();
-            }
-
-            const list = shapes();
-            for (let i = 0; i < list.length; i += 1) {
-              drawShape(cx, list[i]!);
-            }
-            cx.restore();
-          }}
-        />
+            }}
+          />
+        </View>
         <If when={Boolean(caption())}>
           <Text class="text-[11px] text-muted-foreground">{caption()}</Text>
         </If>
@@ -1805,12 +1938,22 @@ function createGraphRenderer(options: ExtendedCatalogOptions): A2uiComponentRend
     const activeLayout = computed<LayoutKind>(() => layoutOverride() ?? propLayout());
     const hierarchicalConfig = computed<Partial<HierarchicalConfig>>(() => ({
       direction: normalizeHierarchicalDirection(rawDirection()),
+      layerGap: 135,
+      nodeGap: 145,
     }));
+    const forceConfig = {
+      linkDistance: 120,
+      charge: -420,
+      collidePadding: 24,
+    };
+
+    const edgeLabelsOverride = signal<boolean | null>(null);
+    const groupHullsOverride = signal<boolean | null>(null);
 
     const height = computed(() => {
       const explicit = unwrapNumber(heightProp());
-      const fallback = options.host === "mobile" ? 260 : 320;
-      return clamp(explicit ?? fallback, 180, 640);
+      const fallback = options.host === "mobile" ? 280 : 360;
+      return clamp(explicit ?? fallback, 200, 680);
     });
 
     const colorBy = computed<ColorBy>(() => {
@@ -1829,9 +1972,15 @@ function createGraphRenderer(options: ExtendedCatalogOptions): A2uiComponentRend
 
     const arrows = computed(() => unwrapBoolean(arrowsProp()) ?? true);
     const edgeLabels = computed(
-      () => unwrapBoolean(edgeLabelsProp()) ?? normalized().hasEdgeCaptions,
+      () => edgeLabelsOverride() ?? (unwrapBoolean(edgeLabelsProp()) ?? false),
     );
-    const groupHulls = computed(() => unwrapBoolean(groupHullsProp()) ?? normalized().hasGroups);
+    const groupHulls = computed(() => {
+      const override = groupHullsOverride();
+      if (override !== null) return override;
+      const explicit = unwrapBoolean(groupHullsProp());
+      if (explicit !== undefined) return explicit;
+      return activeLayout() === "force" && normalized().hasGroups;
+    });
     const stickyDrag = computed(() => unwrapBoolean(stickyDragProp()) ?? false);
     const showLegend = computed(() => unwrapBoolean(showLegendProp()) ?? true);
     const showToolbar = computed(() => unwrapBoolean(showToolbarProp()) ?? true);
@@ -2046,6 +2195,38 @@ function createGraphRenderer(options: ExtendedCatalogOptions): A2uiComponentRend
                   >
                     <Text class="text-[10px] text-foreground">{zh() ? "适应" : "Fit"}</Text>
                   </View>
+                  <If when={normalized().hasEdgeCaptions}>
+                    <View
+                      role="button"
+                      testID={`${props.testId}:toggle-edge-labels`}
+                      onPress={() => edgeLabelsOverride.set(!edgeLabels())}
+                      class={
+                        edgeLabels()
+                          ? "rounded border border-primary/50 bg-primary/15 px-1.5 py-0.5"
+                          : "rounded border border-border/60 bg-background/60 px-1.5 py-0.5 hover:bg-accent/60"
+                      }
+                    >
+                      <Text class={edgeLabels() ? "text-[10px] text-primary" : "text-[10px] text-muted-foreground"}>
+                        {zh() ? "边标签" : "Edges"}
+                      </Text>
+                    </View>
+                  </If>
+                  <If when={normalized().hasGroups}>
+                    <View
+                      role="button"
+                      testID={`${props.testId}:toggle-hulls`}
+                      onPress={() => groupHullsOverride.set(!groupHulls())}
+                      class={
+                        groupHulls()
+                          ? "rounded border border-primary/50 bg-primary/15 px-1.5 py-0.5"
+                          : "rounded border border-border/60 bg-background/60 px-1.5 py-0.5 hover:bg-accent/60"
+                      }
+                    >
+                      <Text class={groupHulls() ? "text-[10px] text-primary" : "text-[10px] text-muted-foreground"}>
+                        {zh() ? "分组框" : "Hulls"}
+                      </Text>
+                    </View>
+                  </If>
                 </View>
               </View>
             </If>
@@ -2068,6 +2249,7 @@ function createGraphRenderer(options: ExtendedCatalogOptions): A2uiComponentRend
               data={normalized().data}
               controller={controller}
               layout={activeLayout()}
+              force={forceConfig}
               hierarchical={hierarchicalConfig()}
               colorBy={colorBy()}
               labelMode={labelMode()}
@@ -2109,7 +2291,1020 @@ function createGraphRenderer(options: ExtendedCatalogOptions): A2uiComponentRend
 }
 
 // ---------------------------------------------------------------------------
-// Unified ComponentRegistry builder (Basic 18 + Extended 9 on both catalog IDs)
+// 10. Flow (Native interactive architecture / layered / flowchart diagram via nsh-flow)
+// ---------------------------------------------------------------------------
+
+interface FlowInputNode {
+  readonly id: string;
+  readonly label: string;
+  readonly subtitle?: string;
+  readonly badge?: string;
+  readonly group?: string;
+  readonly color?: string;
+  readonly kind?: string;
+  readonly x?: number;
+  readonly y?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly parentId?: string;
+  readonly data?: unknown;
+}
+
+interface FlowInputEdge {
+  readonly id: string;
+  readonly source: string;
+  readonly target: string;
+  readonly label?: string;
+  readonly kind?: EdgeKind;
+  readonly animated?: boolean;
+  readonly arrow: boolean;
+  readonly color?: string;
+  readonly data?: unknown;
+}
+
+type FlowDirection = "TB" | "LR";
+
+function normalizeFlowDirection(raw: unknown): FlowDirection {
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "lr" || lower === "right" || lower === "horizontal" || lower === "left-to-right") {
+      return "LR";
+    }
+  }
+  return "TB";
+}
+
+function normalizeFlowEdgeKind(raw: unknown): EdgeKind {
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "bezier") return "bezier";
+    if (lower === "simplebezier" || lower === "simple-bezier") return "simpleBezier";
+    if (lower === "step") return "step";
+    if (lower === "straight") return "straight";
+    if (lower === "smoothstep" || lower === "smooth-step" || lower === "orthogonal") {
+      return "smoothStep";
+    }
+  }
+  return "smoothStep";
+}
+
+function normalizeFlowBackground(raw: unknown): BackgroundVariant | "none" {
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "none" || lower === "off" || lower === "false") return "none";
+    if (lower === "lines" || lower === "grid") return "lines";
+    if (lower === "cross") return "cross";
+  }
+  return "dots";
+}
+
+function normalizeFlowInputs(
+  rawNodes: unknown,
+  rawEdges: unknown,
+  defaultEdgeKind: EdgeKind,
+  defaultAnimated: boolean,
+): { nodes: FlowInputNode[]; edges: FlowInputEdge[] } {
+  const nodes: FlowInputNode[] = [];
+  const seenIds = new Set<string>();
+
+  if (Array.isArray(rawNodes)) {
+    for (let i = 0; i < rawNodes.length; i += 1) {
+      const entry = rawNodes[i];
+      if (typeof entry === "string" && entry.trim()) {
+        const id = entry.trim();
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
+        nodes.push({ id, label: id });
+        continue;
+      }
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const rec = entry as Record<string, unknown>;
+      const rawId = rec.id ?? rec.key ?? rec.name ?? rec.label ?? rec.caption;
+      const id = rawId !== undefined && rawId !== null ? String(rawId).trim() : "";
+      if (!id || seenIds.has(id)) continue;
+      seenIds.add(id);
+
+      const rawLabel = rec.label ?? rec.caption ?? rec.title ?? rec.name;
+      const label =
+        rawLabel !== undefined && rawLabel !== null && String(rawLabel).trim()
+          ? String(rawLabel).trim()
+          : id;
+      const rawSub = rec.subtitle ?? rec.description ?? rec.detail;
+      const subtitle =
+        typeof rawSub === "string" && rawSub.trim() ? rawSub.trim() : undefined;
+      const rawBadge = rec.badge ?? rec.tag ?? rec.category ?? rec.role;
+      const badge =
+        typeof rawBadge === "string" && rawBadge.trim() ? rawBadge.trim() : undefined;
+      const rawGroup = rec.group ?? rec.layer ?? rec.cluster ?? rec.lane;
+      const group =
+        typeof rawGroup === "string" && rawGroup.trim() ? rawGroup.trim() : undefined;
+      const rawColor = rec.color ?? rec.tone ?? rec.fill;
+      const color =
+        typeof rawColor === "string" && rawColor.trim() ? rawColor.trim() : undefined;
+      const rawKind = rec.kind ?? rec.type;
+      const kind =
+        typeof rawKind === "string" && rawKind.trim() ? rawKind.trim() : undefined;
+      const rawParent = rec.parentId ?? rec.parent;
+      const parentId =
+        typeof rawParent === "string" && rawParent.trim() ? rawParent.trim() : undefined;
+
+      const x = typeof rec.x === "number" && Number.isFinite(rec.x) ? rec.x : undefined;
+      const y = typeof rec.y === "number" && Number.isFinite(rec.y) ? rec.y : undefined;
+      const width =
+        typeof rec.width === "number" && Number.isFinite(rec.width)
+          ? clamp(rec.width, 80, 900)
+          : undefined;
+      const height =
+        typeof rec.height === "number" && Number.isFinite(rec.height)
+          ? clamp(rec.height, 36, 600)
+          : undefined;
+
+      nodes.push({
+        id,
+        label,
+        ...(subtitle !== undefined ? { subtitle } : {}),
+        ...(badge !== undefined ? { badge } : {}),
+        ...(group !== undefined ? { group } : {}),
+        ...(color !== undefined ? { color } : {}),
+        ...(kind !== undefined ? { kind } : {}),
+        ...(parentId !== undefined ? { parentId } : {}),
+        ...(x !== undefined ? { x } : {}),
+        ...(y !== undefined ? { y } : {}),
+        ...(width !== undefined ? { width } : {}),
+        ...(height !== undefined ? { height } : {}),
+        ...(rec.data !== undefined ? { data: rec.data } : {}),
+      });
+    }
+  }
+
+  const edges: FlowInputEdge[] = [];
+  const edgeIds = new Set<string>();
+  if (Array.isArray(rawEdges)) {
+    for (let i = 0; i < rawEdges.length; i += 1) {
+      const entry = rawEdges[i];
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const rec = entry as Record<string, unknown>;
+      const rawSource = rec.source ?? rec.from ?? rec.src;
+      const rawTarget = rec.target ?? rec.to ?? rec.dst;
+      const source = rawSource !== undefined && rawSource !== null ? String(rawSource).trim() : "";
+      const target = rawTarget !== undefined && rawTarget !== null ? String(rawTarget).trim() : "";
+      if (!source || !target) continue;
+
+      if (!seenIds.has(source)) {
+        seenIds.add(source);
+        nodes.push({ id: source, label: source });
+      }
+      if (!seenIds.has(target)) {
+        seenIds.add(target);
+        nodes.push({ id: target, label: target });
+      }
+
+      const baseId =
+        typeof rec.id === "string" && rec.id.trim()
+          ? rec.id.trim()
+          : `e_${source}_${target}_${i}`;
+      let id = baseId;
+      let suffix = 1;
+      while (edgeIds.has(id)) {
+        id = `${baseId}_${suffix++}`;
+      }
+      edgeIds.add(id);
+
+      const rawLabel = rec.label ?? rec.caption ?? rec.relation;
+      const label =
+        rawLabel !== undefined && rawLabel !== null && String(rawLabel).trim()
+          ? String(rawLabel).trim()
+          : undefined;
+      const kind =
+        typeof rec.kind === "string" || typeof rec.type === "string"
+          ? normalizeFlowEdgeKind(rec.kind ?? rec.type)
+          : defaultEdgeKind;
+      const animated = typeof rec.animated === "boolean" ? rec.animated : defaultAnimated;
+      const arrow = typeof rec.arrow === "boolean" ? rec.arrow : true;
+      const rawColor = rec.color ?? rec.stroke;
+      const color =
+        typeof rawColor === "string" && rawColor.trim() ? resolveColor(rawColor) : undefined;
+
+      edges.push({
+        id,
+        source,
+        target,
+        ...(label !== undefined ? { label } : {}),
+        kind,
+        animated,
+        arrow,
+        ...(color !== undefined ? { color } : {}),
+        ...(rec.data !== undefined ? { data: rec.data } : {}),
+      });
+    }
+  }
+
+  return { nodes, edges };
+}
+
+function estimateFlowNodeSize(node: FlowInputNode): { width: number; height: number } {
+  const textLen = Math.max(node.label.length, node.subtitle ? Math.min(28, node.subtitle.length) : 0);
+  // Wide characters (CJK) occupy roughly 1.6x Latin width.
+  let visualChars = 0;
+  for (let i = 0; i < node.label.length; i += 1) {
+    visualChars += node.label.charCodeAt(i) > 255 ? 1.65 : 1;
+  }
+  const computedW = clamp(Math.round(Math.max(visualChars, textLen * 0.9) * 8.5 + 48), 144, 240);
+  const computedH = node.subtitle ? 68 : node.badge ? 62 : 50;
+  return {
+    width: node.width ?? computedW,
+    height: node.height ?? computedH,
+  };
+}
+
+const FLOW_ACCENT_PALETTE = [
+  () => String(token("chart-1")),
+  () => String(token("chart-2")),
+  () => String(token("chart-3")),
+  () => String(token("chart-4")),
+  () => String(token("chart-5")),
+  () => String(token("primary")),
+];
+
+function buildFlowLayout(
+  inputNodes: readonly FlowInputNode[],
+  inputEdges: readonly FlowInputEdge[],
+  direction: FlowDirection,
+): { nodes: ControllerNode[]; edges: ControllerEdge[] } {
+  const isLR = direction === "LR";
+  const sourcePos = isLR ? ("right" as const) : ("bottom" as const);
+  const targetPos = isLR ? ("left" as const) : ("top" as const);
+
+  // Assign stable palette colors per group / badge so layers look cohesive.
+  const bucketColor = new Map<string, string>();
+  const colorForNode = (node: FlowInputNode, fallbackIndex: number): string => {
+    if (node.color) return resolveColor(node.color);
+    const bucket = node.group ?? node.badge ?? "";
+    if (bucket) {
+      let existing = bucketColor.get(bucket);
+      if (!existing) {
+        existing = FLOW_ACCENT_PALETTE[bucketColor.size % FLOW_ACCENT_PALETTE.length]!();
+        bucketColor.set(bucket, existing);
+      }
+      return existing;
+    }
+    return FLOW_ACCENT_PALETTE[fallbackIndex % FLOW_ACCENT_PALETTE.length]!();
+  };
+
+  const allExplicit =
+    inputNodes.length > 0 &&
+    inputNodes.every((n) => typeof n.x === "number" && typeof n.y === "number");
+
+  const controllerNodes: ControllerNode[] = [];
+
+  if (allExplicit) {
+    for (let i = 0; i < inputNodes.length; i += 1) {
+      const n = inputNodes[i]!;
+      const sz = estimateFlowNodeSize(n);
+      const accent = colorForNode(n, i);
+      const isGroup = n.kind === "group";
+      controllerNodes.push({
+        id: n.id,
+        x: n.x!,
+        y: n.y!,
+        width: sz.width,
+        height: sz.height,
+        selected: false,
+        label: n.label,
+        kind: isGroup ? "group" : "card",
+        sourcePosition: sourcePos,
+        targetPosition: targetPos,
+        ...(n.parentId ? { parentId: n.parentId, extent: "parent" as const } : {}),
+        ...(isGroup ? { zIndex: 0, selectable: false } : { zIndex: 10 }),
+        data: {
+          label: n.label,
+          subtitle: n.subtitle ?? "",
+          badge: n.badge ?? "",
+          group: n.group ?? "",
+          accent,
+          direction,
+          isGroup,
+          userData: n.data ?? null,
+        },
+      });
+    }
+  } else {
+    const hasGroups = inputNodes.some((n) => Boolean(n.group) && n.kind !== "group");
+
+    if (hasGroups) {
+      // Layered architecture auto-layout: preserve the order groups appear in `nodes`.
+      const groupOrder: string[] = [];
+      const byGroup = new Map<string, FlowInputNode[]>();
+      const ungrouped: FlowInputNode[] = [];
+
+      for (const n of inputNodes) {
+        if (n.kind === "group") continue;
+        if (n.group) {
+          let list = byGroup.get(n.group);
+          if (!list) {
+            list = [];
+            byGroup.set(n.group, list);
+            groupOrder.push(n.group);
+          }
+          list.push(n);
+        } else {
+          ungrouped.push(n);
+        }
+      }
+      if (ungrouped.length > 0) {
+        const key = "__other__";
+        groupOrder.push(key);
+        byGroup.set(key, ungrouped);
+      }
+
+      const cardGapX = 24;
+      const cardGapY = 20;
+      const padX = 24;
+      const padBottom = 20;
+      const headerH = 38;
+      const layerGap = 52;
+
+      // Uniform card size per diagram for crisp visual alignment.
+      let maxCardW = 156;
+      let maxCardH = 52;
+      for (const n of inputNodes) {
+        if (n.kind === "group") continue;
+        const sz = estimateFlowNodeSize(n);
+        if (sz.width > maxCardW) maxCardW = sz.width;
+        if (sz.height > maxCardH) maxCardH = sz.height;
+      }
+
+      if (!isLR) {
+        // Top-to-bottom horizontal layer bands.
+        let maxBandWidth = 0;
+        for (const g of groupOrder) {
+          const members = byGroup.get(g)!;
+          const rowW = members.length * maxCardW + Math.max(0, members.length - 1) * cardGapX + padX * 2;
+          if (rowW > maxBandWidth) maxBandWidth = rowW;
+        }
+        maxBandWidth = Math.max(maxBandWidth, 340);
+
+        let cursorY = 16;
+        for (let gi = 0; gi < groupOrder.length; gi += 1) {
+          const g = groupOrder[gi]!;
+          const members = byGroup.get(g)!;
+          const bandH = headerH + maxCardH + padBottom;
+          const isRealGroup = g !== "__other__";
+          const groupId = `__layer_${gi}`;
+          const layerAccent = colorForNode(members[0]!, gi);
+
+          if (isRealGroup) {
+            controllerNodes.push({
+              id: groupId,
+              x: 16,
+              y: cursorY,
+              width: maxBandWidth,
+              height: bandH,
+              selected: false,
+              label: g,
+              kind: "group",
+              selectable: false,
+              connectable: false,
+              zIndex: 0,
+              data: {
+                label: g,
+                accent: layerAccent,
+                direction,
+                isGroup: true,
+              },
+            });
+          }
+
+          const contentW = members.length * maxCardW + Math.max(0, members.length - 1) * cardGapX;
+          const startX = (maxBandWidth - contentW) / 2;
+
+          for (let mi = 0; mi < members.length; mi += 1) {
+            const n = members[mi]!;
+            const accent = colorForNode(n, gi);
+            const relX = startX + mi * (maxCardW + cardGapX);
+            controllerNodes.push({
+              id: n.id,
+              x: isRealGroup ? relX : 16 + relX,
+              y: isRealGroup ? headerH : cursorY + headerH,
+              width: maxCardW,
+              height: maxCardH,
+              selected: false,
+              label: n.label,
+              kind: "card",
+              sourcePosition: sourcePos,
+              targetPosition: targetPos,
+              ...(isRealGroup ? { parentId: groupId, extent: "parent" as const } : {}),
+              zIndex: 10,
+              data: {
+                label: n.label,
+                subtitle: n.subtitle ?? "",
+                badge: n.badge ?? "",
+                group: n.group ?? "",
+                accent,
+                direction,
+                isGroup: false,
+                userData: n.data ?? null,
+              },
+            });
+          }
+          cursorY += bandH + layerGap;
+        }
+      } else {
+        // Left-to-right vertical layer columns.
+        let maxColHeight = 0;
+        for (const g of groupOrder) {
+          const members = byGroup.get(g)!;
+          const colH =
+            headerH + members.length * maxCardH + Math.max(0, members.length - 1) * cardGapY + padBottom;
+          if (colH > maxColHeight) maxColHeight = colH;
+        }
+        maxColHeight = Math.max(maxColHeight, 180);
+
+        let cursorX = 16;
+        const colW = maxCardW + padX * 2;
+        for (let gi = 0; gi < groupOrder.length; gi += 1) {
+          const g = groupOrder[gi]!;
+          const members = byGroup.get(g)!;
+          const isRealGroup = g !== "__other__";
+          const groupId = `__layer_${gi}`;
+          const layerAccent = colorForNode(members[0]!, gi);
+
+          if (isRealGroup) {
+            controllerNodes.push({
+              id: groupId,
+              x: cursorX,
+              y: 16,
+              width: colW,
+              height: maxColHeight,
+              selected: false,
+              label: g,
+              kind: "group",
+              selectable: false,
+              connectable: false,
+              zIndex: 0,
+              data: {
+                label: g,
+                accent: layerAccent,
+                direction,
+                isGroup: true,
+              },
+            });
+          }
+
+          const contentH = members.length * maxCardH + Math.max(0, members.length - 1) * cardGapY;
+          const availH = maxColHeight - headerH - padBottom;
+          const startY = headerH + Math.max(0, (availH - contentH) / 2);
+
+          for (let mi = 0; mi < members.length; mi += 1) {
+            const n = members[mi]!;
+            const accent = colorForNode(n, gi);
+            const relY = startY + mi * (maxCardH + cardGapY);
+            controllerNodes.push({
+              id: n.id,
+              x: isRealGroup ? padX : cursorX + padX,
+              y: isRealGroup ? relY : 16 + relY,
+              width: maxCardW,
+              height: maxCardH,
+              selected: false,
+              label: n.label,
+              kind: "card",
+              sourcePosition: sourcePos,
+              targetPosition: targetPos,
+              ...(isRealGroup ? { parentId: groupId, extent: "parent" as const } : {}),
+              zIndex: 10,
+              data: {
+                label: n.label,
+                subtitle: n.subtitle ?? "",
+                badge: n.badge ?? "",
+                group: n.group ?? "",
+                accent,
+                direction,
+                isGroup: false,
+                userData: n.data ?? null,
+              },
+            });
+          }
+          cursorX += colW + layerGap + 24;
+        }
+      }
+    } else {
+      // Ungrouped DAG / flowchart topological layered layout.
+      const regularNodes = inputNodes.filter((n) => n.kind !== "group");
+      const outMap = new Map<string, string[]>();
+      const inDeg = new Map<string, number>();
+      for (const n of regularNodes) {
+        outMap.set(n.id, []);
+        inDeg.set(n.id, 0);
+      }
+      for (const e of inputEdges) {
+        if (outMap.has(e.source) && inDeg.has(e.target) && e.source !== e.target) {
+          outMap.get(e.source)!.push(e.target);
+          inDeg.set(e.target, (inDeg.get(e.target) ?? 0) + 1);
+        }
+      }
+
+      const rank = new Map<string, number>();
+      const queue: string[] = [];
+      for (const n of regularNodes) {
+        if ((inDeg.get(n.id) ?? 0) === 0) {
+          rank.set(n.id, 0);
+          queue.push(n.id);
+        }
+      }
+      if (queue.length === 0 && regularNodes.length > 0) {
+        rank.set(regularNodes[0]!.id, 0);
+        queue.push(regularNodes[0]!.id);
+      }
+
+      let steps = 0;
+      const maxSteps = regularNodes.length * Math.max(1, inputEdges.length + 1) * 2;
+      while (queue.length > 0 && steps < maxSteps) {
+        steps += 1;
+        const curr = queue.shift()!;
+        const currRank = rank.get(curr) ?? 0;
+        for (const next of outMap.get(curr) ?? []) {
+          const candidate = currRank + 1;
+          const prev = rank.get(next);
+          if (prev === undefined || (candidate > prev && candidate < regularNodes.length)) {
+            rank.set(next, candidate);
+            queue.push(next);
+          }
+        }
+      }
+
+      const layers = new Map<number, FlowInputNode[]>();
+      let maxRank = 0;
+      for (const n of regularNodes) {
+        const r = rank.get(n.id) ?? 0;
+        if (r > maxRank) maxRank = r;
+        let bucket = layers.get(r);
+        if (!bucket) {
+          bucket = [];
+          layers.set(r, bucket);
+        }
+        bucket.push(n);
+      }
+
+      let maxCardW = 156;
+      let maxCardH = 52;
+      for (const n of regularNodes) {
+        const sz = estimateFlowNodeSize(n);
+        if (sz.width > maxCardW) maxCardW = sz.width;
+        if (sz.height > maxCardH) maxCardH = sz.height;
+      }
+
+      const gapCross = isLR ? 28 : 36;
+      const gapMain = isLR ? 88 : 76;
+
+      for (let r = 0; r <= maxRank; r += 1) {
+        const bucket = layers.get(r);
+        if (!bucket || bucket.length === 0) continue;
+        const span =
+          bucket.length * (isLR ? maxCardH : maxCardW) + Math.max(0, bucket.length - 1) * gapCross;
+        const startCross = -span / 2;
+
+        for (let i = 0; i < bucket.length; i += 1) {
+          const n = bucket[i]!;
+          const accent = colorForNode(n, r);
+          const mainCoord = r * ((isLR ? maxCardW : maxCardH) + gapMain);
+          const crossCoord = startCross + i * ((isLR ? maxCardH : maxCardW) + gapCross);
+          controllerNodes.push({
+            id: n.id,
+            x: isLR ? mainCoord : crossCoord,
+            y: isLR ? crossCoord : mainCoord,
+            width: maxCardW,
+            height: maxCardH,
+            selected: false,
+            label: n.label,
+            kind: "card",
+            sourcePosition: sourcePos,
+            targetPosition: targetPos,
+            zIndex: 10,
+            data: {
+              label: n.label,
+              subtitle: n.subtitle ?? "",
+              badge: n.badge ?? "",
+              group: n.group ?? "",
+              accent,
+              direction,
+              isGroup: false,
+              userData: n.data ?? null,
+            },
+          });
+        }
+      }
+    }
+  }
+
+  const controllerEdges: ControllerEdge[] = inputEdges.map((e) => ({
+    id: e.id,
+    source: e.source,
+    target: e.target,
+    selected: false,
+    kind: e.kind,
+    animated: e.animated ?? false,
+    ...(e.label
+      ? {
+          label: e.label,
+          labelShowBg: true,
+          labelBgPadding: 4,
+          labelBgRadius: 4,
+        }
+      : {}),
+    ...(e.arrow
+      ? {
+          markerEnd: {
+            kind: "arrowClosed" as const,
+            ...(e.color ? { color: e.color } : {}),
+          },
+        }
+      : {}),
+    data: e.data ?? null,
+  }));
+
+  return { nodes: controllerNodes, edges: controllerEdges };
+}
+
+function createFlowRenderer(options: ExtendedCatalogOptions): A2uiComponentRenderer {
+  return function PigFlow(props: A2uiComponentProps): JSX.Element {
+    const nodesProp = props.bridge.prop("nodes");
+    const edgesProp = props.bridge.prop("edges");
+    const directionProp = props.bridge.prop("direction");
+    const edgeKindProp = props.bridge.prop("edgeKind");
+    const titleProp = props.bridge.prop("title");
+    const heightProp = props.bridge.prop("height");
+    const backgroundProp = props.bridge.prop("background");
+    const showMiniMapProp = props.bridge.prop("showMiniMap");
+    const showControlsProp = props.bridge.prop("showControls");
+    const showToolbarProp = props.bridge.prop("showToolbar");
+    const animatedProp = props.bridge.prop("animated");
+    const nodeActionProp = props.bridge.prop("nodeAction");
+    const selectActionProp = props.bridge.prop("selectAction");
+    const weightProp = props.bridge.prop("weight");
+
+    const controller = new FlowController({
+      minZoom: 0.25,
+      maxZoom: 2.2,
+    });
+    cleanup(() => {
+      try {
+        controller.dispose();
+      } catch {
+        // Ignore double dispose.
+      }
+    });
+
+    const directionOverride = signal<FlowDirection | null>(null);
+    const edgeKindOverride = signal<EdgeKind | null>(null);
+    const selectedSummary = signal<string>("");
+
+    const propDirection = computed<FlowDirection>(() =>
+      normalizeFlowDirection(unwrapOptionalString(directionProp())),
+    );
+    const propEdgeKind = computed<EdgeKind>(() =>
+      normalizeFlowEdgeKind(unwrapOptionalString(edgeKindProp())),
+    );
+    const activeDirection = computed<FlowDirection>(() => directionOverride() ?? propDirection());
+    const activeEdgeKind = computed<EdgeKind>(() => edgeKindOverride() ?? propEdgeKind());
+    const defaultAnimated = computed(() => unwrapBoolean(animatedProp()) ?? false);
+
+    const parsed = computed(() =>
+      normalizeFlowInputs(
+        unwrapBinding(nodesProp()),
+        unwrapBinding(edgesProp()),
+        activeEdgeKind(),
+        defaultAnimated(),
+      ),
+    );
+    const layout = computed(() =>
+      buildFlowLayout(parsed().nodes, parsed().edges, activeDirection()),
+    );
+
+    effect(() => {
+      const next = layout();
+      controller.setNodes(next.nodes);
+      controller.setEdges(next.edges);
+      if (next.nodes.length > 0) {
+        controller.fitView({ padding: 0.1, minZoom: 0.28, maxZoom: 1.25 });
+      }
+    });
+
+    const title = computed(() => unwrapOptionalString(titleProp()) ?? "");
+    const bgVariant = computed(() => normalizeFlowBackground(unwrapOptionalString(backgroundProp())));
+    const showControls = computed(() => unwrapBoolean(showControlsProp()) ?? true);
+    const showToolbar = computed(() => unwrapBoolean(showToolbarProp()) ?? true);
+    const showMiniMap = computed(() => {
+      const explicit = unwrapBoolean(showMiniMapProp());
+      if (explicit !== undefined) return explicit;
+      return options.host === "desktop" && parsed().nodes.length >= 12;
+    });
+    const height = computed(() => {
+      const explicit = unwrapNumber(heightProp());
+      const groupCount = new Set(parsed().nodes.map((n) => n.group).filter(Boolean)).size;
+      const autoDesktop = groupCount >= 4 ? 520 : groupCount >= 2 ? 420 : 380;
+      const fallback = options.host === "mobile" ? 320 : autoDesktop;
+      return clamp(explicit ?? fallback, 220, 760);
+    });
+
+    const nodeActionName = computed(() => normalizeActionName(unwrapBinding(nodeActionProp())));
+    const selectActionName = computed(() => normalizeActionName(unwrapBinding(selectActionProp())));
+    const zh = () => isZh(options.locale());
+
+    const statsLabel = computed(() => {
+      const regularCount = parsed().nodes.filter((n) => n.kind !== "group").length;
+      const edgeCount = parsed().edges.length;
+      return zh()
+        ? `${regularCount} 节点 · ${edgeCount} 连线`
+        : `${regularCount} nodes · ${edgeCount} edges`;
+    });
+
+    const renderNode = (node: NodeRender): JSX.Element => {
+      const d = (node.data && typeof node.data === "object" ? node.data : {}) as {
+        label?: string;
+        subtitle?: string;
+        badge?: string;
+        accent?: string;
+        direction?: FlowDirection;
+        isGroup?: boolean;
+      };
+      const accent = d.accent || String(token("chart-1"));
+      const label = d.label || node.label || node.id;
+
+      if (node.kind === "group" || d.isGroup) {
+        return (
+          <View
+            class="h-full w-full rounded-xl border border-border/70 bg-card/35 px-3 py-2"
+            style={{ borderColor: accent }}
+          >
+            <View class="flex-row items-center gap-1.5">
+              <View class="h-2 w-2 rounded-full" style={{ backgroundColor: accent }} />
+              <Text style={{ numberOfLines: 1 }} class="text-[11px] font-semibold text-foreground/90">
+                {label}
+              </Text>
+            </View>
+          </View>
+        );
+      }
+
+      const isLR = (d.direction ?? activeDirection()) === "LR";
+      const subtitle = d.subtitle ?? "";
+      const badge = d.badge ?? "";
+
+      return (
+        <View
+          class={
+            node.selected
+              ? "h-full w-full overflow-hidden rounded-xl border-2 border-primary bg-card shadow-sm"
+              : "h-full w-full overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+          }
+        >
+          <View class="h-1 w-full" style={{ backgroundColor: accent }} />
+          <View class="flex-1 justify-center gap-0.5 px-3 py-1.5">
+            <View class="flex-row items-center justify-between gap-1.5">
+              <Text style={{ numberOfLines: 1 }} class="min-w-0 shrink text-xs font-semibold text-foreground">
+                {label}
+              </Text>
+              <If when={Boolean(badge)}>
+                <View class="rounded bg-muted px-1.5 py-0.5">
+                  <Text class="text-[9px] font-medium text-muted-foreground">{badge}</Text>
+                </View>
+              </If>
+            </View>
+            <If when={Boolean(subtitle)}>
+              <Text style={{ numberOfLines: 1 }} class="text-[10px] text-muted-foreground">
+                {subtitle}
+              </Text>
+            </If>
+          </View>
+          <NshFlowHandle
+            node={node.id}
+            kind="target"
+            position={isLR ? "left" : "top"}
+            connectable={false}
+          />
+          <NshFlowHandle
+            node={node.id}
+            kind="source"
+            position={isLR ? "right" : "bottom"}
+            connectable={false}
+          />
+        </View>
+      );
+    };
+
+    return (
+      <View
+        testID={props.testId}
+        style={weightStyle(weightProp())}
+        class="w-full gap-2 overflow-hidden rounded-lg border border-border/60 bg-background/40 p-2.5"
+      >
+        <If when={Boolean(title()) || showToolbar()}>
+          <View class="flex-row flex-wrap items-center justify-between gap-2">
+            <View class="min-w-0 flex-row items-center gap-2">
+              <If when={Boolean(title())}>
+                <Text class="text-xs font-medium text-foreground">{title()}</Text>
+              </If>
+              <Text class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                {statsLabel()}
+              </Text>
+            </View>
+            <If when={showToolbar() && parsed().nodes.length > 0}>
+              <View class="flex-row flex-wrap items-center gap-1">
+                <View class="flex-row items-center rounded-md border border-border/60 bg-background/60 p-0.5">
+                  <View
+                    role="button"
+                    testID={`${props.testId}:dir:TB`}
+                    onPress={() => directionOverride.set("TB")}
+                    class={
+                      activeDirection() === "TB"
+                        ? "rounded bg-primary px-1.5 py-0.5"
+                        : "rounded px-1.5 py-0.5 hover:bg-accent/60"
+                    }
+                  >
+                    <Text
+                      class={
+                        activeDirection() === "TB"
+                          ? "text-[10px] font-medium text-primary-foreground"
+                          : "text-[10px] text-muted-foreground"
+                      }
+                    >
+                      {zh() ? "纵向" : "Vertical"}
+                    </Text>
+                  </View>
+                  <View
+                    role="button"
+                    testID={`${props.testId}:dir:LR`}
+                    onPress={() => directionOverride.set("LR")}
+                    class={
+                      activeDirection() === "LR"
+                        ? "rounded bg-primary px-1.5 py-0.5"
+                        : "rounded px-1.5 py-0.5 hover:bg-accent/60"
+                    }
+                  >
+                    <Text
+                      class={
+                        activeDirection() === "LR"
+                          ? "text-[10px] font-medium text-primary-foreground"
+                          : "text-[10px] text-muted-foreground"
+                      }
+                    >
+                      {zh() ? "横向" : "Horizontal"}
+                    </Text>
+                  </View>
+                </View>
+                <View class="flex-row items-center rounded-md border border-border/60 bg-background/60 p-0.5">
+                  <View
+                    role="button"
+                    testID={`${props.testId}:edge:smoothStep`}
+                    onPress={() => edgeKindOverride.set("smoothStep")}
+                    class={
+                      activeEdgeKind() === "smoothStep"
+                        ? "rounded bg-accent px-1.5 py-0.5"
+                        : "rounded px-1.5 py-0.5 hover:bg-accent/60"
+                    }
+                  >
+                    <Text class="text-[10px] text-foreground">{zh() ? "折线" : "Step"}</Text>
+                  </View>
+                  <View
+                    role="button"
+                    testID={`${props.testId}:edge:bezier`}
+                    onPress={() => edgeKindOverride.set("bezier")}
+                    class={
+                      activeEdgeKind() === "bezier"
+                        ? "rounded bg-accent px-1.5 py-0.5"
+                        : "rounded px-1.5 py-0.5 hover:bg-accent/60"
+                    }
+                  >
+                    <Text class="text-[10px] text-foreground">{zh() ? "曲线" : "Curve"}</Text>
+                  </View>
+                </View>
+                <View
+                  role="button"
+                  testID={`${props.testId}:fit`}
+                  onPress={() => controller.fitView({ padding: 0.1, minZoom: 0.28, maxZoom: 1.25 })}
+                  class="rounded border border-border/60 bg-background/60 px-1.5 py-0.5 hover:bg-accent/60"
+                >
+                  <Text class="text-[10px] text-foreground">{zh() ? "适应" : "Fit"}</Text>
+                </View>
+              </View>
+            </If>
+          </View>
+        </If>
+
+        <If when={parsed().nodes.length === 0}>
+          <Text class="py-8 text-center text-xs text-muted-foreground">
+            {zh() ? "暂无流程图节点" : "No flow nodes"}
+          </Text>
+        </If>
+
+        <If when={parsed().nodes.length > 0}>
+          <View
+            style={{ height: height() }}
+            class="w-full overflow-hidden rounded-md border border-border/50 bg-card/30"
+          >
+            <NshFlowView
+              testID={`${props.testId}:flow`}
+              controller={controller}
+              fitView
+              fitViewOptions={{ padding: 0.1, minZoom: 0.28, maxZoom: 1.25 }}
+              minZoom={0.25}
+              maxZoom={2.2}
+              nodesDraggable
+              nodesConnectable={false}
+              edgesReconnectable={false}
+              elementsSelectable
+              deleteKeyCode={null}
+              attribution={false}
+              defaultEdgeOptions={{
+                kind: activeEdgeKind(),
+                markerEnd: { kind: "arrowClosed" },
+              }}
+              renderNode={renderNode}
+              onNodeClick={({ node }) => {
+                if (node.kind === "group") return;
+                const d = (node.data && typeof node.data === "object" ? node.data : {}) as {
+                  subtitle?: string;
+                  group?: string;
+                };
+                selectedSummary.set(
+                  [node.label, d.group, d.subtitle].filter(Boolean).join(" · "),
+                );
+                const actionName = selectActionName();
+                if (actionName) {
+                  options.onCustomAction(
+                    actionName,
+                    {
+                      kind: "node",
+                      id: node.id,
+                      label: node.label,
+                      group: d.group ?? null,
+                      subtitle: d.subtitle ?? null,
+                    },
+                    props.node.id,
+                  );
+                }
+              }}
+              onNodeDoubleClick={({ node }) => {
+                if (node.kind === "group") return;
+                const actionName = nodeActionName();
+                if (!actionName) return;
+                const d = (node.data && typeof node.data === "object" ? node.data : {}) as {
+                  subtitle?: string;
+                  group?: string;
+                  userData?: unknown;
+                };
+                options.onCustomAction(
+                  actionName,
+                  {
+                    id: node.id,
+                    label: node.label,
+                    group: d.group ?? null,
+                    subtitle: d.subtitle ?? null,
+                    ...(d.userData !== undefined ? { data: d.userData } : {}),
+                  },
+                  props.node.id,
+                );
+              }}
+              onSelectionChange={({ nodes, edges }) => {
+                if (nodes.length === 0 && edges.length === 0) {
+                  selectedSummary.set("");
+                } else if (nodes.length === 0 && edges.length > 0) {
+                  const first = edges[0]!;
+                  selectedSummary.set(
+                    first.label
+                      ? `${first.source} → ${first.target} (${first.label})`
+                      : `${first.source} → ${first.target}`,
+                  );
+                }
+              }}
+            >
+              <If when={bgVariant() !== "none"}>
+                <NshFlowBackground variant={bgVariant() as BackgroundVariant} gap={22} />
+              </If>
+              <If when={showControls()}>
+                <NshFlowControls position="bottomLeft" showInteractive={false} />
+              </If>
+              <If when={showMiniMap()}>
+                <NshFlowMiniMap position="bottomRight" width={148} height={96} showEdges />
+              </If>
+            </NshFlowView>
+          </View>
+          <If when={Boolean(selectedSummary())}>
+            <Text
+              testID={`${props.testId}:selected`}
+              class="self-start rounded bg-accent/60 px-2 py-0.5 text-[11px] text-foreground"
+            >
+              {selectedSummary()}
+            </Text>
+          </If>
+        </If>
+      </View>
+    );
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Unified ComponentRegistry builder (Basic 18 + Extended 10 on both catalog IDs)
 // ---------------------------------------------------------------------------
 
 export function createExtendedComponentRegistry(
@@ -2126,6 +3321,7 @@ export function createExtendedComponentRegistry(
     Badge: createBadgeRenderer(),
     Tree: createTreeRenderer(options),
     Graph: createGraphRenderer(options),
+    Flow: createFlowRenderer(options),
   };
 
   // Register extended components directly on BASIC_CATALOG_V1_ID so any surface

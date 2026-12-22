@@ -33,15 +33,15 @@
       "version": "1.0.0",
       "directory": "packages/a2ui",
       "description": {
-        "zh-CN": "让 Agent 通过 A2UI 1.0 协议在对话中渲染交互式原生 UI（关系图 Graph、图表 Plot、画布 Canvas、数据表格、代码/Diff、进度条、树形视图、表单与本地动画交互），用户操作支持本地即时更新或回传 Agent",
-        "en": "Let the Agent render interactive native A2UI 1.0 surfaces (interactive Graph diagrams, Plot charts, Canvas drawings, DataTable, Code/DiffView, Progress, Badge, Tree, forms, and local interactive animations) inline in chat"
+        "zh-CN": "让 Agent 通过 A2UI 1.0 协议在对话中渲染交互式原生 UI（架构/流程图 Flow、关系图 Graph、图表 Plot、画布 Canvas、数据表格、代码/Diff、进度条、树形视图、表单与本地动画交互），用户操作支持本地即时更新或回传 Agent",
+        "en": "Let the Agent render interactive native A2UI 1.0 surfaces (interactive Flow architecture/flowcharts, Graph networks, Plot charts, Canvas drawings, DataTable, Code/DiffView, Progress, Badge, Tree, forms, and local interactive animations) inline in chat"
       },
-      "digest": "sha256:e74ea7eece0971c3801c7516c11894a40ab9dd362d923270df3e8253155d1e54",
+      "digest": "sha256:af71745b95289bc918dd93f3b045a6ef20e1ff7142a664db47339bc44072eff6",
       "files": [
         {
-          "path": "a2ui-1.0.0-build6.pigpkg",
-          "size": 12076,
-          "sha256": "e74ea7eece0971c3801c7516c11894a40ab9dd362d923270df3e8253155d1e54"
+          "path": "a2ui-1.0.0-build7.pigpkg",
+          "size": 12725,
+          "sha256": "af71745b95289bc918dd93f3b045a6ef20e1ff7142a664db47339bc44072eff6"
         }
       ],
       "ui_extensions": {

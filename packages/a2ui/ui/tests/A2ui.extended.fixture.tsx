@@ -130,6 +130,17 @@ function ExtendedFixture() {
               { from: "mobile", to: "daemon", caption: "Relay" },
               { from: "daemon", to: "plugin", caption: "QuickJS" },
             ],
+            flowNodes: [
+              { id: "web", label: "Web 控制台", subtitle: "React / SPA", group: "客户端层" },
+              { id: "app", label: "桌面客户端", subtitle: "NSH Native", group: "客户端层" },
+              { id: "gw", label: "API 网关", badge: "HTTPS", group: "接入层" },
+              { id: "svc", label: "核心服务", subtitle: "Rust Daemon", group: "服务层" },
+            ],
+            flowEdges: [
+              { source: "web", target: "gw", label: "HTTPS" },
+              { source: "app", target: "gw", label: "WS" },
+              { source: "gw", target: "svc", label: "RPC", animated: true },
+            ],
           },
           components: [
             {
@@ -142,6 +153,7 @@ function ExtendedFixture() {
                 "play_btn",
                 "bar_plot",
                 "draw_canvas",
+                "arch_flow",
                 "arch_graph",
                 "tbl",
                 "sel_txt",
@@ -190,6 +202,15 @@ function ExtendedFixture() {
               showGrid: true,
               caption: "原生画布演示",
               shapes: { "@path": "/shapes" },
+            },
+            {
+              id: "arch_flow",
+              component: "Flow",
+              title: "分层流程图",
+              direction: "TB",
+              height: 280,
+              nodes: { "@path": "/flowNodes" },
+              edges: { "@path": "/flowEdges" },
             },
             {
               id: "arch_graph",

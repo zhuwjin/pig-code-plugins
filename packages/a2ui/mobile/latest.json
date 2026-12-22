@@ -4,11 +4,16 @@
   "platforms": {},
   "package": {
     "version": "1.0.0",
-    "build": 6,
-    "url": "a2ui-mobile-1.0.0-build6.nshpkg",
-    "sha256": "05afa5274e6cdab926bed76d8fc2be8496c4ce41f25d49f51d83e377b10c7e0b",
-    "size": 3175690,
+    "build": 7,
+    "url": "a2ui-mobile-1.0.0-build7.nshpkg",
+    "sha256": "af56bf9a5e7520e790e639157628a502fa5b2500454170099a1fc2f4b4411543",
+    "size": 3310359,
     "minRuntime": "0.10.0",
+    "requires": {
+      "nsh-flow": {
+        "version": "0.2.0"
+      }
+    },
     "parts": [
       "diff",
       "editor",

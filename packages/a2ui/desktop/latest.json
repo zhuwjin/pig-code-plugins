@@ -4,11 +4,16 @@
   "platforms": {},
   "package": {
     "version": "1.0.0",
-    "build": 6,
-    "url": "a2ui-desktop-1.0.0-build6.nshpkg",
-    "sha256": "956e9e06be2b42460615f06c36ffeb35c70f68807068e870f6a07b118d5a9141",
-    "size": 3175691,
+    "build": 7,
+    "url": "a2ui-desktop-1.0.0-build7.nshpkg",
+    "sha256": "44346af2c0dcd5e2c462c94258881c61c1d982d40ed9ed4427d9a5c5e6f4a87d",
+    "size": 3310360,
     "minRuntime": "0.10.0",
+    "requires": {
+      "nsh-flow": {
+        "version": "0.2.0"
+      }
+    },
     "parts": [
       "diff",
       "editor",
