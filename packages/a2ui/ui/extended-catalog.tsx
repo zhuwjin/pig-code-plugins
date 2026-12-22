@@ -16,6 +16,7 @@ import {
 import {
   Canvas,
   Clipboard,
+  OffscreenCanvas,
   Path2D,
   Scroll,
   Text,
@@ -87,7 +88,9 @@ export const PIG_EXTENDED_CATALOG_ID = "https://pigcode.dev/a2ui/catalog/v1" as 
 export interface ExtendedCatalogOptions {
   readonly host: "desktop" | "mobile";
   readonly locale: () => string;
+  readonly expanded?: boolean;
   readonly onCustomAction: (name: string, context: Record<string, unknown>, sourceId: string) => void;
+  readonly onNotice?: (message: string, kind?: "info" | "success" | "error") => void;
 }
 
 const BASIC_COMPONENT_NAMES = [
@@ -376,7 +379,11 @@ function createPlotRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
     });
 
     const title = computed(() => unwrapOptionalString(titleProp()) ?? "");
-    const height = computed(() => clamp(unwrapNumber(heightProp()) ?? 220, 100, 480));
+    const height = computed(() => {
+      const explicit = unwrapNumber(heightProp());
+      const fallback = options.expanded ? 320 : 220;
+      return clamp(explicit ?? fallback, 100, options.expanded ? 640 : 480);
+    });
     const showGrid = computed(() => unwrapBoolean(showGridProp()) ?? true);
     const showAxes = computed(() => unwrapBoolean(showAxesProp()) ?? true);
     const showLabels = computed(() => unwrapBoolean(showLabelsProp()) ?? false);
@@ -930,7 +937,74 @@ function measureCanvasBounds(
   };
 }
 
-function createCanvasRenderer(): A2uiComponentRenderer {
+function paintCanvasScene(
+  cx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  vw: number,
+  vh: number,
+  bg: string | undefined,
+  showGrid: boolean,
+  shapes: readonly CanvasShape[],
+): void {
+  cx.clearRect(0, 0, w, h);
+  if (bg && bg !== "transparent") {
+    cx.fillStyle = resolveColor(bg);
+    cx.fillRect(0, 0, w, h);
+  }
+
+  // Uniform aspect-preserving fit centered inside the canvas so diagrams never distort or clip.
+  const scale = Math.min(w / vw, h / vh);
+  const offsetX = (w - vw * scale) / 2;
+  const offsetY = (h - vh * scale) / 2;
+
+  cx.save();
+  cx.translate(offsetX, offsetY);
+  cx.scale(scale, scale);
+
+  if (showGrid) {
+    cx.save();
+    cx.strokeStyle = String(token("border"));
+    cx.globalAlpha = 0.35;
+    cx.lineWidth = 1;
+    const step = 40;
+    for (let x = step; x < vw; x += step) {
+      cx.beginPath();
+      cx.moveTo(x, 0);
+      cx.lineTo(x, vh);
+      cx.stroke();
+    }
+    for (let y = step; y < vh; y += step) {
+      cx.beginPath();
+      cx.moveTo(0, y);
+      cx.lineTo(vw, y);
+      cx.stroke();
+    }
+    cx.restore();
+  }
+
+  for (let i = 0; i < shapes.length; i += 1) {
+    drawShape(cx, shapes[i]!);
+  }
+  cx.restore();
+}
+
+async function copyBlobToClipboard(
+  blob: Blob,
+  locale: string,
+  onNotice?: (message: string, kind?: "info" | "success" | "error") => void,
+): Promise<boolean> {
+  const url = URL.createObjectURL(blob);
+  try {
+    await Clipboard.writeImage(url);
+    onNotice?.(isZh(locale) ? "已复制 PNG 图片到剪贴板" : "Copied PNG image to clipboard", "success");
+    return true;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function createCanvasRenderer(options: ExtendedCatalogOptions): A2uiComponentRenderer {
   return function PigCanvas(props: A2uiComponentProps): JSX.Element {
     const shapesProp = props.bridge.prop("shapes");
     const widthProp = props.bridge.prop("width");
@@ -941,6 +1015,7 @@ function createCanvasRenderer(): A2uiComponentRenderer {
     const weightProp = props.bridge.prop("weight");
 
     const measuredWidth = signal(0);
+    const copied = signal(false);
 
     const logicalWidth = computed(() => clamp(unwrapNumber(widthProp()) ?? 400, 100, 2400));
     const logicalHeight = computed(() => clamp(unwrapNumber(heightProp()) ?? 220, 80, 2400));
@@ -957,12 +1032,36 @@ function createCanvasRenderer(): A2uiComponentRenderer {
     const displayHeight = computed(() => {
       const { vw, vh } = bounds();
       const cw = measuredWidth();
+      const maxH = options.expanded ? 980 : 860;
       if (cw > 0) {
         const aspectHeight = Math.round((cw * vh) / vw);
-        return clamp(aspectHeight, 100, 860);
+        return clamp(aspectHeight, 100, maxH);
       }
-      return clamp(vh, 100, 760);
+      return clamp(vh, 100, options.expanded ? 880 : 760);
     });
+
+    const handleCopyImage = async () => {
+      try {
+        const { vw, vh } = bounds();
+        const offscreen = new OffscreenCanvas(vw, vh);
+        const cx = offscreen.getContext("2d");
+        if (!cx) return;
+        const bg = unwrapOptionalString(backgroundProp()) ?? String(token("background"));
+        paintCanvasScene(cx, vw, vh, vw, vh, bg, showGrid(), shapes());
+        const blob = await offscreen.convertToBlob({ type: "image/png", scale: 2 });
+        await copyBlobToClipboard(blob, options.locale(), options.onNotice);
+        copied.set(true);
+        setTimeout(() => copied.set(false), 1800);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        options.onNotice?.(
+          isZh(options.locale()) ? `导出图片失败：${msg}` : `Export PNG failed: ${msg}`,
+          "error",
+        );
+      }
+    };
+
+    const zh = () => isZh(options.locale());
 
     return (
       <View
@@ -988,54 +1087,35 @@ function createCanvasRenderer(): A2uiComponentRenderer {
               const { vw, vh } = bounds();
               const w = size.width > 0 ? size.width : vw;
               const h = size.height > 0 ? size.height : vh;
-              cx.clearRect(0, 0, w, h);
-
-              const bg = unwrapOptionalString(backgroundProp());
-              if (bg && bg !== "transparent") {
-                cx.fillStyle = resolveColor(bg);
-                cx.fillRect(0, 0, w, h);
-              }
-
-              // Uniform aspect-preserving fit centered inside the canvas so diagrams never distort or clip.
-              const scale = Math.min(w / vw, h / vh);
-              const offsetX = (w - vw * scale) / 2;
-              const offsetY = (h - vh * scale) / 2;
-
-              cx.save();
-              cx.translate(offsetX, offsetY);
-              cx.scale(scale, scale);
-
-              if (showGrid()) {
-                cx.save();
-                cx.strokeStyle = String(token("border"));
-                cx.globalAlpha = 0.35;
-                cx.lineWidth = 1;
-                const step = 40;
-                for (let x = step; x < vw; x += step) {
-                  cx.beginPath();
-                  cx.moveTo(x, 0);
-                  cx.lineTo(x, vh);
-                  cx.stroke();
-                }
-                for (let y = step; y < vh; y += step) {
-                  cx.beginPath();
-                  cx.moveTo(0, y);
-                  cx.lineTo(vw, y);
-                  cx.stroke();
-                }
-                cx.restore();
-              }
-
-              const list = shapes();
-              for (let i = 0; i < list.length; i += 1) {
-                drawShape(cx, list[i]!);
-              }
-              cx.restore();
+              paintCanvasScene(
+                cx,
+                w,
+                h,
+                vw,
+                vh,
+                unwrapOptionalString(backgroundProp()),
+                showGrid(),
+                shapes(),
+              );
             }}
           />
         </View>
-        <If when={Boolean(caption())}>
-          <Text class="text-[11px] text-muted-foreground">{caption()}</Text>
+        <If when={Boolean(caption()) || shapes().length > 0}>
+          <View class="flex-row items-center justify-between gap-2">
+            <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground">{caption()}</Text>
+            <If when={shapes().length > 0}>
+              <View
+                role="button"
+                testID={`${props.testId}:copy-image`}
+                onPress={() => void handleCopyImage()}
+                class="shrink-0 rounded border border-border/60 bg-background/60 px-2 py-0.5 hover:bg-accent/60"
+              >
+                <Text class="text-[10px] text-muted-foreground">
+                  {copied() ? (zh() ? "已复制" : "Copied") : (zh() ? "复制图片" : "Copy PNG")}
+                </Text>
+              </View>
+            </If>
+          </View>
         </If>
       </View>
     );
@@ -1949,9 +2029,33 @@ function createGraphRenderer(options: ExtendedCatalogOptions): A2uiComponentRend
 
     const edgeLabelsOverride = signal<boolean | null>(null);
     const groupHullsOverride = signal<boolean | null>(null);
+    const copiedImage = signal(false);
+
+    const handleCopyGraphImage = async () => {
+      try {
+        const blob = await controller.toImage({
+          scale: 2,
+          padding: 36,
+          background: String(token("background")),
+        });
+        await copyBlobToClipboard(blob, options.locale(), options.onNotice);
+        copiedImage.set(true);
+        setTimeout(() => copiedImage.set(false), 1800);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        options.onNotice?.(
+          isZh(options.locale()) ? `导出图片失败：${msg}` : `Export PNG failed: ${msg}`,
+          "error",
+        );
+      }
+    };
 
     const height = computed(() => {
       const explicit = unwrapNumber(heightProp());
+      if (options.expanded) {
+        const fallback = options.host === "mobile" ? 460 : 580;
+        return clamp(Math.max(explicit ?? 0, fallback), 360, 820);
+      }
       const fallback = options.host === "mobile" ? 280 : 360;
       return clamp(explicit ?? fallback, 200, 680);
     });
@@ -2227,6 +2331,16 @@ function createGraphRenderer(options: ExtendedCatalogOptions): A2uiComponentRend
                       </Text>
                     </View>
                   </If>
+                  <View
+                    role="button"
+                    testID={`${props.testId}:copy-image`}
+                    onPress={() => void handleCopyGraphImage()}
+                    class="rounded border border-border/60 bg-background/60 px-1.5 py-0.5 hover:bg-accent/60"
+                  >
+                    <Text class="text-[10px] text-foreground">
+                      {copiedImage() ? (zh() ? "已复制" : "Copied") : (zh() ? "复制图片" : "Copy PNG")}
+                    </Text>
+                  </View>
                 </View>
               </View>
             </If>
@@ -3066,6 +3180,10 @@ function createFlowRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
     });
     const height = computed(() => {
       const explicit = unwrapNumber(heightProp());
+      if (options.expanded) {
+        const fallback = options.host === "mobile" ? 500 : 640;
+        return clamp(Math.max(explicit ?? 0, fallback), 420, 900);
+      }
       const groupCount = new Set(parsed().nodes.map((n) => n.group).filter(Boolean)).size;
       const autoDesktop = groupCount >= 4 ? 520 : groupCount >= 2 ? 420 : 380;
       const fallback = options.host === "mobile" ? 320 : autoDesktop;
@@ -3397,7 +3515,7 @@ export function createExtendedComponentRegistry(
   const registry = createBasicCatalogRegistry();
   const extendedRenderers: Record<string, A2uiComponentRenderer> = {
     Plot: createPlotRenderer(options),
-    Canvas: createCanvasRenderer(),
+    Canvas: createCanvasRenderer(options),
     DataTable: createDataTableRenderer(options),
     Code: createCodeRenderer(options),
     DiffView: createDiffViewRenderer(options),

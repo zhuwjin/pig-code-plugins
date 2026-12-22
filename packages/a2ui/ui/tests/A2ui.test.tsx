@@ -80,6 +80,12 @@ test("renders all 10 extended native components and drives local autoPlay to com
   await app.waitFor("text:选中行: Rust");
   expect(app.texts()).toContain("sent:0");
 
+  // Verify "Side Panel" button opens the desktop right-panel stage with expanded surface
+  await app.press("id:a2ui-expand-ext1");
+  await app.waitFor("id:a2ui-stage-panel");
+  await app.waitFor("id:a2ui-stage-card-ext1");
+  expect(app.texts()).toContain("tab:a2ui-stage");
+
   // Verify streaming transition (running -> done) swaps loading placeholder for rendered card without remounting
   await app.waitFor("id:a2ui-loading-stream1");
   expect(app.texts()).toContain("流式关系图");

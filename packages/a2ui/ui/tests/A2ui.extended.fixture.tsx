@@ -3,15 +3,25 @@ import activate from "../Entry";
 
 function ExtendedFixture() {
   const sentMessages = signal<string[]>([]);
+  const openedTab = signal<string>("");
   let renderer = null as ((props: any) => any) | null;
+  let stageTabRenderer = null as ((ctx: any) => any) | null;
+  let capturedApi = null as any;
 
-  activate({
-    host: "desktop",
+  const mockApi = {
+    host: "desktop" as const,
     locale: () => "zh-CN",
     currentSession: () => ({ id: "s1", running: false }),
-    registerToolRenderer(contribution) {
+    registerToolRenderer(contribution: any) {
       renderer = contribution.render;
       return () => {};
+    },
+    registerRightPanelTab(tab: any) {
+      stageTabRenderer = tab.render;
+      return () => {};
+    },
+    openRightPanelTab(tabId: string) {
+      openedTab.set(tabId);
     },
     async invokeBackend(_pluginId: string, method: string, params?: unknown) {
       const p = (params ?? {}) as {
@@ -67,7 +77,9 @@ function ExtendedFixture() {
       return true;
     },
     showNotice() {},
-  });
+  };
+  capturedApi = mockApi;
+  activate(mockApi);
 
   const payload = JSON.stringify({
     kind: "pig.a2ui.v1",
@@ -303,6 +315,12 @@ function ExtendedFixture() {
           <Text class="text-xs text-foreground">完成流式渲染</Text>
         </View>
         {streamingEl}
+        <If when={openedTab() === "a2ui-stage"}>
+          <View testID="fixture-right-panel" class="h-[720px] w-full border border-border">
+            {stageTabRenderer?.({ api: capturedApi, extensionId: "com.pigcode.ext.a2ui" })}
+          </View>
+        </If>
+        <Text testID="ext-opened-tab">{`tab:${openedTab()}`}</Text>
         <Text testID="ext-sent">{`sent:${sentMessages().length}`}</Text>
       </View>
     </Scroll>

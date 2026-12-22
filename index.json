@@ -36,12 +36,12 @@
         "zh-CN": "让 Agent 通过 A2UI 1.0 协议在对话中渲染交互式原生 UI（架构/流程图 Flow、关系图 Graph、图表 Plot、画布 Canvas、数据表格、代码/Diff、进度条、树形视图、表单与本地动画交互），用户操作支持本地即时更新或回传 Agent",
         "en": "Let the Agent render interactive native A2UI 1.0 surfaces (interactive Flow architecture/flowcharts, Graph networks, Plot charts, Canvas drawings, DataTable, Code/DiffView, Progress, Badge, Tree, forms, and local interactive animations) inline in chat"
       },
-      "digest": "sha256:6c5d1d15ba30b0e13b0e40b80cd3d3e16d29e677efaec326e1686074f57974e9",
+      "digest": "sha256:d00c17d61b678732f5c91f1de27d5ab4f81645e312ed38052dbe905981c15e63",
       "files": [
         {
-          "path": "a2ui-1.0.0-build9.pigpkg",
-          "size": 12724,
-          "sha256": "6c5d1d15ba30b0e13b0e40b80cd3d3e16d29e677efaec326e1686074f57974e9"
+          "path": "a2ui-1.0.0-build10.pigpkg",
+          "size": 12734,
+          "sha256": "d00c17d61b678732f5c91f1de27d5ab4f81645e312ed38052dbe905981c15e63"
         }
       ],
       "ui_extensions": {
@@ -49,7 +49,7 @@
           "id": "com.pigcode.ext.a2ui",
           "api": "1.0",
           "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/a2ui/desktop/latest.json",
-          "slots": ["tool_renderer"]
+          "slots": ["tool_renderer", "right_panel"]
         },
         "mobile": {
           "id": "com.pigcode.ext.a2ui",

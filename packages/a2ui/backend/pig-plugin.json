@@ -6,7 +6,7 @@
     "en": "Generative UI (A2UI)"
   },
   "version": "1.0.0",
-  "build": 9,
+  "build": 10,
   "backend": "index.js",
   "minHostVersion": "1.0.0",
   "protocols": {
@@ -91,7 +91,8 @@
       "api": "1.0",
       "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/a2ui/desktop/latest.json",
       "slots": [
-        "tool_renderer"
+        "tool_renderer",
+        "right_panel"
       ]
     },
     "mobile": {
@@ -99,7 +100,8 @@
       "api": "1.0",
       "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/a2ui/mobile/latest.json",
       "slots": [
-        "tool_renderer"
+        "tool_renderer",
+        "right_panel"
       ]
     }
   }

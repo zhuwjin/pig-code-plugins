@@ -6,8 +6,8 @@ import {
   type DispatchedActionEnvelope,
   type RendererErrorEnvelope,
 } from "a2ui-nsh";
-import { Text, View, cleanup, computed, openUrl, signal, type JSX } from "nsh";
-import { Button } from "nsh/base";
+import { Scroll, Text, View, cleanup, computed, effect, openUrl, signal, type JSX } from "nsh";
+import { Button, Dialog } from "nsh/base";
 import {
   PIG_EXTENDED_CATALOG_ID,
   createExtendedCatalogRegistry,
@@ -15,6 +15,7 @@ import {
 } from "./extended-catalog";
 
 const PLUGIN_ID = "com.pigcode.ext.a2ui";
+const STAGE_TAB_ID = "a2ui-stage";
 
 // Structural subset of `pig/ui-plugin` API 1.0 so this extension compiles standalone.
 interface UiToolRenderItem {
@@ -42,6 +43,14 @@ interface PigUiApi {
       readonly item: () => UiToolRenderItem;
     }) => JSX.Element | null;
   }): () => void;
+  registerRightPanelTab?(tab: {
+    readonly id: string;
+    readonly title: string | Record<string, string>;
+    readonly icon?: string;
+    readonly order?: number;
+    readonly render: (ctx: { readonly api: PigUiApi; readonly extensionId: string }) => JSX.Element;
+  }): () => void;
+  openRightPanelTab?(tabId: string): void;
   invokeBackend?<T = unknown>(pluginId: string, method: string, params?: unknown): Promise<T>;
   setDraft(text: string): void;
   sendMessage?(text: string): boolean;
@@ -72,6 +81,10 @@ const EN = {
   default_title: "Interactive UI",
   show_json: "JSON",
   hide_json: "Hide",
+  open_panel: "Side Panel",
+  fullscreen: "Expand",
+  close: "Close",
+  stage_empty: "Click \"Side Panel\" on any interactive UI card in the conversation to inspect it here.",
   action_sent: "Sent action \"{name}\"",
   action_drafted: "Filled draft with action \"{name}\"",
   action_error: "Action \"{name}\" failed: {error}",
@@ -86,6 +99,10 @@ const ZH_CN: Record<keyof typeof EN, string> = {
   default_title: "交互界面",
   show_json: "JSON",
   hide_json: "收起",
+  open_panel: "右侧打开",
+  fullscreen: "全屏",
+  close: "关闭",
+  stage_empty: "点击对话中任意交互卡片右上角的「右侧打开」，即可在此处大屏查看并边聊边改。",
   action_sent: "已发送操作「{name}」",
   action_drafted: "已将操作「{name}」填入输入框",
   action_error: "执行「{name}」失败：{error}",
@@ -366,13 +383,23 @@ function createLocalFunctionRegistry(
   return fnRegistry;
 }
 
+interface StageEntry {
+  readonly itemId: string;
+  readonly sessionId: string;
+  readonly payload: A2uiToolPayload;
+  readonly rawOutput: string;
+}
+
 function A2uiToolSurface(props: {
   readonly api: PigUiApi;
   readonly itemId: string;
   readonly payload: A2uiToolPayload;
   readonly rawOutput: string;
+  readonly expanded?: boolean;
+  readonly onExpand?: () => void;
 }) {
   const showRaw = signal(false);
+  const fullscreenOpen = signal(false);
   const lastAction = signal<string | null>(null);
   const actionError = signal<string | null>(null);
   const renderErrors = signal<string[]>([]);
@@ -595,7 +622,9 @@ function A2uiToolSurface(props: {
   const registry = createExtendedComponentRegistry({
     host: props.api.host,
     locale: props.api.locale,
+    expanded: props.expanded,
     onCustomAction: (name, context) => dispatchAction(name, context),
+    onNotice: (message, kind) => props.api.showNotice(message, kind),
   });
 
   const functionRegistry = createLocalFunctionRegistry(
@@ -647,13 +676,16 @@ function A2uiToolSurface(props: {
   const title = () => props.payload.title || tr(props.api.locale(), "default_title");
   const hasLocalHandlers = () => Boolean(props.payload.handlers && Object.keys(props.payload.handlers).length > 0);
   const isMobile = props.api.host === "mobile";
+  const canExpand = !props.expanded && (isMobile || Boolean(props.onExpand));
 
   return (
     <View
-      testID={`a2ui-card-${props.itemId}`}
-      class={isMobile
-        ? "w-full gap-2.5 rounded-2xl border border-border bg-card p-3.5"
-        : "w-full gap-3 rounded-xl border border-border bg-card p-4"}
+      testID={props.expanded ? `a2ui-stage-card-${props.itemId}` : `a2ui-card-${props.itemId}`}
+      class={props.expanded
+        ? "w-full gap-3 rounded-xl border border-border/70 bg-card p-3.5"
+        : isMobile
+          ? "w-full gap-2.5 rounded-2xl border border-border bg-card p-3.5"
+          : "w-full gap-3 rounded-xl border border-border bg-card p-4"}
     >
       {/* Header */}
       <View class="flex-row items-center justify-between gap-2 border-b border-border/60 pb-2">
@@ -685,15 +717,34 @@ function A2uiToolSurface(props: {
             </Button>
           </If>
         </View>
-        <Button
-          testID={`a2ui-toggle-raw-${props.itemId}`}
-          class="rounded-md border border-border px-2 py-0.5 hover:bg-accent"
-          onPress={() => showRaw.update((prev) => !prev)}
-        >
-          <Text class="text-[11px] text-muted-foreground">
-            {tr(props.api.locale(), showRaw() ? "hide_json" : "show_json")}
-          </Text>
-        </Button>
+        <View class="shrink-0 flex-row items-center gap-1.5">
+          <If when={canExpand}>
+            <Button
+              testID={`a2ui-expand-${props.itemId}`}
+              class="rounded-md border border-border px-2 py-0.5 hover:bg-accent"
+              onPress={() => {
+                if (isMobile) {
+                  fullscreenOpen.set(true);
+                } else {
+                  props.onExpand?.();
+                }
+              }}
+            >
+              <Text class="text-[11px] text-foreground">
+                {tr(props.api.locale(), isMobile ? "fullscreen" : "open_panel")}
+              </Text>
+            </Button>
+          </If>
+          <Button
+            testID={`a2ui-toggle-raw-${props.itemId}`}
+            class="rounded-md border border-border px-2 py-0.5 hover:bg-accent"
+            onPress={() => showRaw.update((prev) => !prev)}
+          >
+            <Text class="text-[11px] text-muted-foreground">
+              {tr(props.api.locale(), showRaw() ? "hide_json" : "show_json")}
+            </Text>
+          </Button>
+        </View>
       </View>
 
       {/* Rendered A2UI Surface */}
@@ -702,7 +753,7 @@ function A2uiToolSurface(props: {
           <A2uiSurface
             store={activeSurface()}
             registry={registry}
-            testIdPrefix={`a2ui-${props.itemId}`}
+            testIdPrefix={props.expanded ? `a2ui-stage-${props.itemId}` : `a2ui-${props.itemId}`}
             class="w-full gap-2"
           />
         )}
@@ -739,6 +790,44 @@ function A2uiToolSurface(props: {
           </Text>
         </View>
       </If>
+
+      {/* Mobile fullscreen dialog */}
+      <If when={isMobile && !props.expanded && fullscreenOpen()}>
+        <Dialog
+          testID={`a2ui-fullscreen-dialog-${props.itemId}`}
+          open={fullscreenOpen()}
+          animation="slide"
+          backdropClass="bg-background/95"
+          class="h-full w-full bg-background"
+          onOpenChange={({ open }) => fullscreenOpen.set(open)}
+        >
+          <View class="flex-1 bg-background pt-10">
+            <View class="flex-row items-center justify-between gap-2 border-b border-border px-4 py-3">
+              <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                {title()}
+              </Text>
+              <Button
+                testID={`a2ui-fullscreen-close-${props.itemId}`}
+                class="rounded-md border border-border px-3 py-1"
+                onPress={() => fullscreenOpen.set(false)}
+              >
+                <Text class="text-xs font-medium text-foreground">
+                  {tr(props.api.locale(), "close")}
+                </Text>
+              </Button>
+            </View>
+            <Scroll class="flex-1 p-3">
+              <A2uiToolSurface
+                api={props.api}
+                itemId={props.itemId}
+                payload={props.payload}
+                rawOutput={props.rawOutput}
+                expanded
+              />
+            </Scroll>
+          </View>
+        </Dialog>
+      </If>
     </View>
   );
 }
@@ -746,6 +835,8 @@ function A2uiToolSurface(props: {
 function A2uiToolItem(props: {
   readonly api: PigUiApi;
   readonly item: () => UiToolRenderItem;
+  readonly onReady?: (entry: StageEntry) => void;
+  readonly onOpenStage?: (entry: StageEntry) => void;
 }) {
   const isLoading = computed(() => {
     const status = props.item().status;
@@ -756,7 +847,7 @@ function A2uiToolItem(props: {
     () => parsePartialTitle(props.item().detail) || tr(props.api.locale(), "generating"),
   );
 
-  const readyState = computed(() => {
+  const readyState = computed<StageEntry | null>(() => {
     const current = props.item();
     if (current.status === "input" || current.status === "running" || current.status === "error") {
       return null;
@@ -765,9 +856,15 @@ function A2uiToolItem(props: {
     if (!payload) return null;
     return {
       itemId: current.id,
+      sessionId: props.api.currentSession()?.id ?? "",
       payload,
       rawOutput: current.output,
     };
+  });
+
+  effect(() => {
+    const state = readyState();
+    if (state) props.onReady?.(state);
   });
 
   const errorText = computed(() => {
@@ -803,6 +900,11 @@ function A2uiToolItem(props: {
             itemId={state().itemId}
             payload={state().payload}
             rawOutput={state().rawOutput}
+            onExpand={
+              props.onOpenStage
+                ? () => props.onOpenStage?.(state())
+                : undefined
+            }
           />
         )}
       </If>
@@ -816,7 +918,125 @@ function A2uiToolItem(props: {
 }
 
 export default function activate(api: PigUiApi) {
-  return api.registerToolRenderer({
+  const stageEntries = signal<StageEntry[]>([]);
+  const pinnedItemId = signal<string | null>(null);
+
+  const registerStageEntry = (entry: StageEntry) => {
+    stageEntries.update((prev) => {
+      const idx = prev.findIndex((x) => x.itemId === entry.itemId);
+      if (idx >= 0) {
+        const existing = prev[idx]!;
+        if (existing.rawOutput === entry.rawOutput && existing.sessionId === entry.sessionId) {
+          return prev;
+        }
+        const next = [...prev];
+        next[idx] = entry;
+        return next;
+      }
+      const trimmed = prev.length >= 24 ? prev.slice(prev.length - 23) : prev;
+      return [...trimmed, entry];
+    });
+  };
+
+  const openInStage = (entry: StageEntry) => {
+    registerStageEntry(entry);
+    pinnedItemId.set(entry.itemId);
+    api.openRightPanelTab?.(STAGE_TAB_ID);
+  };
+
+  const disposeTab =
+    api.host === "desktop" && api.registerRightPanelTab
+      ? api.registerRightPanelTab({
+          id: STAGE_TAB_ID,
+          title: { "zh-CN": "交互画布", en: "Interactive UI" },
+          icon: "layers",
+          order: 25,
+          render: ({ api: tabApi }) => {
+            const sessionEntries = computed(() => {
+              const sid = tabApi.currentSession()?.id ?? "";
+              const all = stageEntries();
+              if (!sid) return all;
+              const matching = all.filter((e) => !e.sessionId || e.sessionId === sid);
+              return matching.length > 0 ? matching : all;
+            });
+
+            const activeEntry = computed<StageEntry | null>(() => {
+              const list = sessionEntries();
+              if (list.length === 0) return null;
+              const pinned = pinnedItemId();
+              if (pinned) {
+                const found = list.find((e) => e.itemId === pinned);
+                if (found) return found;
+              }
+              return list[list.length - 1] ?? null;
+            });
+
+            return (
+              <View testID="a2ui-stage-panel" class="min-h-0 flex-1 bg-background">
+                <If when={sessionEntries().length > 1}>
+                  <View class="flex-row flex-wrap items-center gap-1.5 border-b border-border/60 px-3 py-2">
+                    <Each of={sessionEntries()} key={(e) => e.itemId}>
+                      {(entry) => {
+                        const isActive = () => activeEntry()?.itemId === entry().itemId;
+                        const label = () =>
+                          entry().payload.title || tr(tabApi.locale(), "default_title");
+                        return (
+                          <Button
+                            testID={`a2ui-stage-switch-${entry().itemId}`}
+                            onPress={() => pinnedItemId.set(entry().itemId)}
+                            class={
+                              isActive()
+                                ? "rounded-md bg-primary px-2 py-1"
+                                : "rounded-md border border-border/60 bg-card px-2 py-1 hover:bg-accent"
+                            }
+                          >
+                            <Text
+                              style={{ numberOfLines: 1 }}
+                              class={
+                                isActive()
+                                  ? "max-w-[180px] text-[11px] font-medium text-primary-foreground"
+                                  : "max-w-[180px] text-[11px] text-muted-foreground"
+                              }
+                            >
+                              {label()}
+                            </Text>
+                          </Button>
+                        );
+                      }}
+                    </Each>
+                  </View>
+                </If>
+
+                <If when={!activeEntry()}>
+                  <View class="flex-1 items-center justify-center p-6">
+                    <Text class="text-center text-xs text-muted-foreground">
+                      {tr(tabApi.locale(), "stage_empty")}
+                    </Text>
+                  </View>
+                </If>
+
+                <If when={activeEntry()}>
+                  <Scroll class="min-h-0 flex-1 p-3">
+                    <Each of={activeEntry() ? [activeEntry()!] : []} key={(e) => `${e.itemId}:${e.rawOutput.length}`}>
+                      {(entry) => (
+                        <A2uiToolSurface
+                          api={tabApi}
+                          itemId={entry().itemId}
+                          payload={entry().payload}
+                          rawOutput={entry().rawOutput}
+                          expanded
+                        />
+                      )}
+                    </Each>
+                  </Scroll>
+                </If>
+              </View>
+            );
+          },
+        })
+      : undefined;
+
+  const disposeTool = api.registerToolRenderer({
     id: "a2ui-render-ui",
     tools: ["RenderUi", "CallTool"],
     priority: 10,
@@ -835,7 +1055,19 @@ export default function activate(api: PigUiApi) {
       ) {
         return null;
       }
-      return <A2uiToolItem api={api} item={item} />;
+      return (
+        <A2uiToolItem
+          api={api}
+          item={item}
+          onReady={registerStageEntry}
+          onOpenStage={api.host === "desktop" && api.openRightPanelTab ? openInStage : undefined}
+        />
+      );
     },
   });
+
+  return () => {
+    disposeTool();
+    disposeTab?.();
+  };
 }
