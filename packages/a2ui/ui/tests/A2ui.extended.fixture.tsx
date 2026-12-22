@@ -242,6 +242,21 @@ function ExtendedFixture() {
     ],
   });
 
+  const streamingDone = signal(false);
+  const streamingEl = renderer?.({
+    api: {},
+    extensionId: "com.pigcode.ext.a2ui",
+    item: () => ({
+      id: "stream1",
+      tool: "CallTool",
+      summary: "RenderUi",
+      detail: "{\"name\":\"RenderUi\",\"args\":{\"title\":\"流式关系图\"}}",
+      output: streamingDone() ? payload : "",
+      status: streamingDone() ? "done" : "running",
+      approvalPending: false,
+    }),
+  });
+
   return (
     <Scroll class="flex-1 bg-background p-4">
       <View class="gap-3">
@@ -258,6 +273,15 @@ function ExtendedFixture() {
             approvalPending: false,
           }),
         })}
+        <View
+          role="button"
+          testID="finish-stream-btn"
+          onPress={() => streamingDone.set(true)}
+          class="self-start rounded border border-border px-2 py-1"
+        >
+          <Text class="text-xs text-foreground">完成流式渲染</Text>
+        </View>
+        {streamingEl}
         <Text testID="ext-sent">{`sent:${sentMessages().length}`}</Text>
       </View>
     </Scroll>

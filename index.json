@@ -36,12 +36,12 @@
         "zh-CN": "让 Agent 通过 A2UI 1.0 协议在对话中渲染交互式原生 UI（关系图 Graph、图表 Plot、画布 Canvas、数据表格、代码/Diff、进度条、树形视图、表单与本地动画交互），用户操作支持本地即时更新或回传 Agent",
         "en": "Let the Agent render interactive native A2UI 1.0 surfaces (interactive Graph diagrams, Plot charts, Canvas drawings, DataTable, Code/DiffView, Progress, Badge, Tree, forms, and local interactive animations) inline in chat"
       },
-      "digest": "sha256:208a9f6aa7794e2f495659e5941296c41a6c3e66bb90032e82325d2a29e143c0",
+      "digest": "sha256:e74ea7eece0971c3801c7516c11894a40ab9dd362d923270df3e8253155d1e54",
       "files": [
         {
-          "path": "a2ui-1.0.0-build5.pigpkg",
-          "size": 12070,
-          "sha256": "208a9f6aa7794e2f495659e5941296c41a6c3e66bb90032e82325d2a29e143c0"
+          "path": "a2ui-1.0.0-build6.pigpkg",
+          "size": 12076,
+          "sha256": "e74ea7eece0971c3801c7516c11894a40ab9dd362d923270df3e8253155d1e54"
         }
       ],
       "ui_extensions": {

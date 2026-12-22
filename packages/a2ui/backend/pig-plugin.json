@@ -6,7 +6,7 @@
     "en": "Generative UI (A2UI)"
   },
   "version": "1.0.0",
-  "build": 5,
+  "build": 6,
   "backend": "index.js",
   "minHostVersion": "1.0.0",
   "protocols": {

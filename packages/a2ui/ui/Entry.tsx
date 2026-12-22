@@ -743,6 +743,78 @@ function A2uiToolSurface(props: {
   );
 }
 
+function A2uiToolItem(props: {
+  readonly api: PigUiApi;
+  readonly item: () => UiToolRenderItem;
+}) {
+  const isLoading = computed(() => {
+    const status = props.item().status;
+    return status === "input" || status === "running";
+  });
+
+  const loadingTitle = computed(
+    () => parsePartialTitle(props.item().detail) || tr(props.api.locale(), "generating"),
+  );
+
+  const readyState = computed(() => {
+    const current = props.item();
+    if (current.status === "input" || current.status === "running" || current.status === "error") {
+      return null;
+    }
+    const payload = parseA2uiOutput(current.output);
+    if (!payload) return null;
+    return {
+      itemId: current.id,
+      payload,
+      rawOutput: current.output,
+    };
+  });
+
+  const errorText = computed(() => {
+    const current = props.item();
+    if (current.status !== "error") return "";
+    const raw = current.output.trim();
+    return raw || tr(props.api.locale(), "render_error");
+  });
+
+  return (
+    <View class="w-full">
+      <If when={isLoading()}>
+        <View
+          testID={`a2ui-loading-${props.item().id}`}
+          class="w-full gap-2 rounded-xl border border-border bg-card p-3.5"
+        >
+          <View class="flex-row items-center gap-2">
+            <View class="rounded-full bg-primary/10 px-2 py-0.5">
+              <Text class="text-[10px] font-medium text-primary">
+                {tr(props.api.locale(), "badge")}
+              </Text>
+            </View>
+            <Text class="text-xs font-medium text-muted-foreground animate-pulse">
+              {loadingTitle()}
+            </Text>
+          </View>
+        </View>
+      </If>
+      <If when={readyState()}>
+        {(state) => (
+          <A2uiToolSurface
+            api={props.api}
+            itemId={state().itemId}
+            payload={state().payload}
+            rawOutput={state().rawOutput}
+          />
+        )}
+      </If>
+      <If when={Boolean(errorText())}>
+        <View class="w-full rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5">
+          <Text class="text-xs text-destructive">{errorText()}</Text>
+        </View>
+      </If>
+    </View>
+  );
+}
+
 export default function activate(api: PigUiApi) {
   return api.registerToolRenderer({
     id: "a2ui-render-ui",
@@ -753,41 +825,17 @@ export default function activate(api: PigUiApi) {
       if (!isRenderUiItem(current)) {
         return null;
       }
-      if (current.status === "input" || current.status === "running") {
-        const title = parsePartialTitle(current.detail) || tr(api.locale(), "generating");
-        return (
-          <View
-            testID={`a2ui-loading-${current.id}`}
-            class="w-full gap-2 rounded-xl border border-border bg-card p-3.5"
-          >
-            <View class="flex-row items-center gap-2">
-              <View class="rounded-full bg-primary/10 px-2 py-0.5">
-                <Text class="text-[10px] font-medium text-primary">
-                  {tr(api.locale(), "badge")}
-                </Text>
-              </View>
-              <Text class="text-xs font-medium text-muted-foreground animate-pulse">
-                {title}
-              </Text>
-            </View>
-          </View>
-        );
-      }
       if (current.status === "error") {
         return null;
       }
-      const payload = parseA2uiOutput(current.output);
-      if (!payload) {
+      if (
+        current.status !== "input"
+        && current.status !== "running"
+        && !parseA2uiOutput(current.output)
+      ) {
         return null;
       }
-      return (
-        <A2uiToolSurface
-          api={api}
-          itemId={current.id}
-          payload={payload}
-          rawOutput={current.output}
-        />
-      );
+      return <A2uiToolItem api={api} item={item} />;
     },
   });
 }

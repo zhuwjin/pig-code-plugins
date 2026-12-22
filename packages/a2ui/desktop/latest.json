@@ -4,10 +4,10 @@
   "platforms": {},
   "package": {
     "version": "1.0.0",
-    "build": 5,
-    "url": "a2ui-desktop-1.0.0-build5.nshpkg",
-    "sha256": "9294351e6284586bc07f2617e18251cdd06bab12e1845600d6df2f52ff453aa4",
-    "size": 3169335,
+    "build": 6,
+    "url": "a2ui-desktop-1.0.0-build6.nshpkg",
+    "sha256": "956e9e06be2b42460615f06c36ffeb35c70f68807068e870f6a07b118d5a9141",
+    "size": 3175691,
     "minRuntime": "0.10.0",
     "parts": [
       "diff",

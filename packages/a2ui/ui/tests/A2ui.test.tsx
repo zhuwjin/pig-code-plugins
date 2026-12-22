@@ -76,8 +76,15 @@ test("renders all 9 extended native components and drives local autoPlay to comp
   await app.waitFor("text:选中行: Rust");
   expect(app.texts()).toContain("sent:0");
 
+  // Verify streaming transition (running -> done) swaps loading placeholder for rendered card without remounting
+  await app.waitFor("id:a2ui-loading-stream1");
+  expect(app.texts()).toContain("流式关系图");
+  await app.press("id:finish-stream-btn");
+  await app.waitFor("id:a2ui-card-stream1");
+  expect(app.texts().some((line) => line.includes("渲染失败"))).toBe(false);
+
   // Trigger toggleAutoPlay and confirm it ticks through tick() and stops automatically on stopAutoPlay
-  await app.press("text:自动播放");
+  await app.press("id:a2ui-ext1:play_btn");
   await app.waitFor("text:播放完成", { timeout: 5000 });
   expect(app.texts()).toContain("100%");
   expect(app.texts()).toContain("sent:0");
