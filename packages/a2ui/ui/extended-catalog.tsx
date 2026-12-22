@@ -21,11 +21,26 @@ import {
   Text,
   View,
   computed,
+  effect,
   signal,
   token,
   type CanvasRenderingContext2D,
   type JSX,
 } from "nsh";
+import {
+  GraphLegend,
+  GraphView,
+  createGraphController,
+  type ColorBy,
+  type GraphData,
+  type GraphEdge,
+  type GraphNode,
+  type HierarchicalConfig,
+  type LabelMode,
+  type LayoutKind,
+  type NodeSizing,
+  type Selection,
+} from "nsh-graph";
 import {
   Button,
   DiffView,
@@ -174,6 +189,25 @@ const EXTENDED_COMPONENT_SCHEMAS: Readonly<Record<string, JsonObject>> = {
     "height",
     "selectAction",
   ]),
+  Graph: dynamicComponentSchema([
+    "nodes",
+    "edges",
+    "layout",
+    "direction",
+    "title",
+    "height",
+    "colorBy",
+    "labelMode",
+    "arrows",
+    "edgeLabels",
+    "groupHulls",
+    "stickyDrag",
+    "showLegend",
+    "showToolbar",
+    "nodeSizing",
+    "nodeAction",
+    "selectAction",
+  ]),
 };
 
 export const EXTENDED_COMPONENT_NAMES = [
@@ -185,6 +219,7 @@ export const EXTENDED_COMPONENT_NAMES = [
   "Progress",
   "Badge",
   "Tree",
+  "Graph",
 ] as const;
 
 export function createExtendedCatalogRegistry(): CatalogRegistry {
@@ -1531,7 +1566,550 @@ function createTreeRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
 }
 
 // ---------------------------------------------------------------------------
-// Unified ComponentRegistry builder (Basic 18 + Extended 8 on both catalog IDs)
+// 9. Graph (Native interactive network / architecture / flowchart graph via nsh-graph)
+// ---------------------------------------------------------------------------
+
+function normalizeLayoutKind(raw: unknown, hasDirection: boolean): LayoutKind {
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "force" || lower === "physics" || lower === "network") return "force";
+    if (
+      lower === "hierarchical" ||
+      lower === "hierarchy" ||
+      lower === "dag" ||
+      lower === "tree" ||
+      lower === "layered" ||
+      lower === "flowchart"
+    ) {
+      return "hierarchical";
+    }
+    if (lower === "circular" || lower === "circle" || lower === "ring") return "circular";
+    if (lower === "grid" || lower === "matrix") return "grid";
+  }
+  return hasDirection ? "hierarchical" : "force";
+}
+
+function normalizeHierarchicalDirection(raw: unknown): HierarchicalConfig["direction"] {
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "down" || lower === "tb" || lower === "td" || lower === "top-to-bottom") {
+      return "down";
+    }
+    if (lower === "up" || lower === "bt" || lower === "bottom-to-top") return "up";
+    if (lower === "right" || lower === "lr" || lower === "left-to-right") return "right";
+    if (lower === "left" || lower === "rl" || lower === "right-to-left") return "left";
+  }
+  return "down";
+}
+
+function normalizeActionName(raw: unknown): string {
+  if (typeof raw === "string" && raw.trim()) return raw.trim();
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const name = (raw as Record<string, unknown>).name;
+    if (typeof name === "string" && name.trim()) return name.trim();
+  }
+  return "";
+}
+
+function normalizeGraphData(
+  rawNodes: unknown,
+  rawEdges: unknown,
+): {
+  data: GraphData;
+  hasCategories: boolean;
+  hasGroups: boolean;
+  hasEdgeCaptions: boolean;
+} {
+  const nodes: GraphNode[] = [];
+  const seenIds = new Set<string>();
+  let hasCategories = false;
+  let hasGroups = false;
+  let hasEdgeCaptions = false;
+
+  if (Array.isArray(rawNodes)) {
+    for (let i = 0; i < rawNodes.length; i += 1) {
+      const entry = rawNodes[i];
+      if (typeof entry === "string" && entry.trim()) {
+        const id = entry.trim();
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
+        nodes.push({ id, caption: id });
+        continue;
+      }
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const rec = entry as Record<string, unknown>;
+      const rawId = rec.id ?? rec.key ?? rec.name ?? rec.label ?? rec.caption;
+      const id = rawId !== undefined && rawId !== null ? String(rawId).trim() : "";
+      if (!id || seenIds.has(id)) continue;
+      seenIds.add(id);
+
+      const rawCaption = rec.caption ?? rec.label ?? rec.name ?? rec.title;
+      const caption =
+        rawCaption !== undefined && rawCaption !== null && String(rawCaption).trim()
+          ? String(rawCaption).trim()
+          : id;
+
+      const rawCategory = rec.category ?? rec.type ?? rec.role ?? rec.kind;
+      const category =
+        typeof rawCategory === "string" && rawCategory.trim() ? rawCategory.trim() : undefined;
+      if (category) hasCategories = true;
+
+      const rawGroup = rec.group ?? rec.cluster ?? rec.layer;
+      const group =
+        typeof rawGroup === "string" && rawGroup.trim() ? rawGroup.trim() : undefined;
+      if (group) hasGroups = true;
+
+      const rawColor = rec.color ?? rec.fill ?? rec.tone;
+      const color =
+        typeof rawColor === "string" && rawColor.trim() ? resolveColor(rawColor) : undefined;
+
+      const rawSize = rec.size ?? rec.radius ?? rec.r;
+      const size =
+        typeof rawSize === "number" && Number.isFinite(rawSize)
+          ? clamp(rawSize, 8, 48)
+          : undefined;
+
+      const x = typeof rec.x === "number" && Number.isFinite(rec.x) ? rec.x : undefined;
+      const y = typeof rec.y === "number" && Number.isFinite(rec.y) ? rec.y : undefined;
+      const pinned = typeof rec.pinned === "boolean" ? rec.pinned : undefined;
+
+      nodes.push({
+        id,
+        caption,
+        ...(category !== undefined ? { category } : {}),
+        ...(group !== undefined ? { group } : {}),
+        ...(color !== undefined ? { color } : {}),
+        ...(size !== undefined ? { size } : {}),
+        ...(pinned !== undefined ? { pinned } : {}),
+        ...(x !== undefined ? { x } : {}),
+        ...(y !== undefined ? { y } : {}),
+        ...(rec.data !== undefined ? { data: rec.data } : {}),
+      });
+    }
+  }
+
+  const edges: GraphEdge[] = [];
+  if (Array.isArray(rawEdges)) {
+    for (let i = 0; i < rawEdges.length; i += 1) {
+      const entry = rawEdges[i];
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const rec = entry as Record<string, unknown>;
+      const rawFrom = rec.from ?? rec.source ?? rec.src;
+      const rawTo = rec.to ?? rec.target ?? rec.dst;
+      const from = rawFrom !== undefined && rawFrom !== null ? String(rawFrom).trim() : "";
+      const to = rawTo !== undefined && rawTo !== null ? String(rawTo).trim() : "";
+      if (!from || !to) continue;
+
+      // Auto-materialize endpoint nodes referenced only in edges so graphs never break.
+      if (!seenIds.has(from)) {
+        seenIds.add(from);
+        nodes.push({ id: from, caption: from });
+      }
+      if (!seenIds.has(to)) {
+        seenIds.add(to);
+        nodes.push({ id: to, caption: to });
+      }
+
+      const rawId = rec.id;
+      const id = typeof rawId === "string" && rawId.trim() ? rawId.trim() : undefined;
+      const rawCaption = rec.caption ?? rec.label ?? rec.relation ?? rec.type;
+      const caption =
+        rawCaption !== undefined && rawCaption !== null && String(rawCaption).trim()
+          ? String(rawCaption).trim()
+          : undefined;
+      if (caption) hasEdgeCaptions = true;
+
+      const rawColor = rec.color ?? rec.stroke;
+      const color =
+        typeof rawColor === "string" && rawColor.trim() ? resolveColor(rawColor) : undefined;
+      const rawWidth = rec.width ?? rec.weight;
+      const width =
+        typeof rawWidth === "number" && Number.isFinite(rawWidth)
+          ? clamp(rawWidth, 0.5, 8)
+          : undefined;
+
+      edges.push({
+        ...(id !== undefined ? { id } : {}),
+        from,
+        to,
+        ...(caption !== undefined ? { caption } : {}),
+        ...(color !== undefined ? { color } : {}),
+        ...(width !== undefined ? { width } : {}),
+        ...(rec.data !== undefined ? { data: rec.data } : {}),
+      });
+    }
+  }
+
+  return { data: { nodes, edges }, hasCategories, hasGroups, hasEdgeCaptions };
+}
+
+const GRAPH_LAYOUTS: readonly LayoutKind[] = ["force", "hierarchical", "circular", "grid"];
+
+function graphLayoutLabel(kind: LayoutKind, zh: boolean): string {
+  switch (kind) {
+    case "force":
+      return zh ? "力导向" : "Force";
+    case "hierarchical":
+      return zh ? "层级" : "Hierarchy";
+    case "circular":
+      return zh ? "环形" : "Circular";
+    case "grid":
+      return zh ? "网格" : "Grid";
+  }
+}
+
+function createGraphRenderer(options: ExtendedCatalogOptions): A2uiComponentRenderer {
+  return function PigGraph(props: A2uiComponentProps): JSX.Element {
+    const nodesProp = props.bridge.prop("nodes");
+    const edgesProp = props.bridge.prop("edges");
+    const layoutProp = props.bridge.prop("layout");
+    const directionProp = props.bridge.prop("direction");
+    const titleProp = props.bridge.prop("title");
+    const heightProp = props.bridge.prop("height");
+    const colorByProp = props.bridge.prop("colorBy");
+    const labelModeProp = props.bridge.prop("labelMode");
+    const arrowsProp = props.bridge.prop("arrows");
+    const edgeLabelsProp = props.bridge.prop("edgeLabels");
+    const groupHullsProp = props.bridge.prop("groupHulls");
+    const stickyDragProp = props.bridge.prop("stickyDrag");
+    const showLegendProp = props.bridge.prop("showLegend");
+    const showToolbarProp = props.bridge.prop("showToolbar");
+    const nodeSizingProp = props.bridge.prop("nodeSizing");
+    const nodeActionProp = props.bridge.prop("nodeAction");
+    const selectActionProp = props.bridge.prop("selectAction");
+    const weightProp = props.bridge.prop("weight");
+
+    const controller = createGraphController();
+    const layoutOverride = signal<LayoutKind | null>(null);
+    const selectedSummary = signal<string>("");
+
+    const normalized = computed(() =>
+      normalizeGraphData(unwrapBinding(nodesProp()), unwrapBinding(edgesProp())),
+    );
+    const title = computed(() => unwrapOptionalString(titleProp()) ?? "");
+    const rawDirection = computed(() => unwrapOptionalString(directionProp()));
+    const propLayout = computed<LayoutKind>(() =>
+      normalizeLayoutKind(unwrapOptionalString(layoutProp()), Boolean(rawDirection())),
+    );
+
+    // Reset local toolbar layout override whenever the bound layout prop changes.
+    let lastPropLayout: LayoutKind | null = null;
+    effect(() => {
+      const next = propLayout();
+      if (lastPropLayout !== null && lastPropLayout !== next) {
+        layoutOverride.set(null);
+      }
+      lastPropLayout = next;
+    });
+
+    const activeLayout = computed<LayoutKind>(() => layoutOverride() ?? propLayout());
+    const hierarchicalConfig = computed<Partial<HierarchicalConfig>>(() => ({
+      direction: normalizeHierarchicalDirection(rawDirection()),
+    }));
+
+    const height = computed(() => {
+      const explicit = unwrapNumber(heightProp());
+      const fallback = options.host === "mobile" ? 260 : 320;
+      return clamp(explicit ?? fallback, 180, 640);
+    });
+
+    const colorBy = computed<ColorBy>(() => {
+      const raw = (unwrapOptionalString(colorByProp()) ?? "").trim().toLowerCase();
+      if (raw === "group") return "group";
+      if (raw === "category") return "category";
+      const info = normalized();
+      return !info.hasCategories && info.hasGroups ? "group" : "category";
+    });
+
+    const labelMode = computed<LabelMode>(() => {
+      const raw = (unwrapOptionalString(labelModeProp()) ?? "").trim().toLowerCase();
+      if (raw === "always" || raw === "never" || raw === "auto") return raw;
+      return normalized().data.nodes.length <= 28 ? "always" : "auto";
+    });
+
+    const arrows = computed(() => unwrapBoolean(arrowsProp()) ?? true);
+    const edgeLabels = computed(
+      () => unwrapBoolean(edgeLabelsProp()) ?? normalized().hasEdgeCaptions,
+    );
+    const groupHulls = computed(() => unwrapBoolean(groupHullsProp()) ?? normalized().hasGroups);
+    const stickyDrag = computed(() => unwrapBoolean(stickyDragProp()) ?? false);
+    const showLegend = computed(() => unwrapBoolean(showLegendProp()) ?? true);
+    const showToolbar = computed(() => unwrapBoolean(showToolbarProp()) ?? true);
+
+    const nodeSizing = computed<NodeSizing>(() => {
+      const raw = unwrapBinding(nodeSizingProp());
+      if (typeof raw === "string") {
+        const lower = raw.trim().toLowerCase();
+        if (lower === "fixed") return { kind: "fixed", radius: 20 };
+      } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        const rec = raw as Record<string, unknown>;
+        if (rec.kind === "fixed") {
+          const radius = clamp(Number(rec.radius ?? 20), 8, 48);
+          return { kind: "fixed", radius };
+        }
+        if (rec.kind === "degree") {
+          const min = clamp(Number(rec.min ?? 14), 8, 40);
+          const max = clamp(Number(rec.max ?? 30), min, 48);
+          return { kind: "degree", min, max };
+        }
+      }
+      return { kind: "degree", min: 14, max: 28 };
+    });
+
+    const nodeActionName = computed(() => normalizeActionName(unwrapBinding(nodeActionProp())));
+    const selectActionName = computed(() => normalizeActionName(unwrapBinding(selectActionProp())));
+
+    const hasNamedLegend = computed(() => controller.legend().some((entry) => entry.key !== ""));
+    const nodeCaptionById = computed(() => {
+      const map: Record<string, string> = {};
+      for (const n of normalized().data.nodes) {
+        map[n.id] = n.caption ?? n.id;
+      }
+      return map;
+    });
+
+    const handleSelectionChange = (sel: Selection) => {
+      const zh = isZh(options.locale());
+      if (!sel) {
+        selectedSummary.set("");
+      } else if (sel.kind === "node") {
+        const primary = sel.node;
+        const label = primary.caption ?? primary.id;
+        const tag = primary.category ?? primary.group;
+        if (sel.nodes.length > 1) {
+          selectedSummary.set(
+            zh ? `已选 ${sel.nodes.length} 个节点（${label}）` : `${sel.nodes.length} nodes (${label})`,
+          );
+        } else {
+          selectedSummary.set(
+            tag ? `${label} · ${tag}` : label,
+          );
+        }
+      } else if (sel.kind === "edge") {
+        const captions = nodeCaptionById();
+        const fromLabel = captions[sel.edge.from] ?? sel.edge.from;
+        const toLabel = captions[sel.edge.to] ?? sel.edge.to;
+        selectedSummary.set(
+          sel.edge.caption
+            ? `${fromLabel} → ${toLabel} (${sel.edge.caption})`
+            : `${fromLabel} → ${toLabel}`,
+        );
+      } else if (sel.kind === "group") {
+        selectedSummary.set(
+          zh
+            ? `分组 ${sel.group.label}（${sel.group.nodes.length} 个节点）`
+            : `Group ${sel.group.label} (${sel.group.nodes.length} nodes)`,
+        );
+      } else if (sel.kind === "bundle") {
+        selectedSummary.set(
+          zh ? `${sel.edges.length} 条合并边` : `${sel.edges.length} bundled edges`,
+        );
+      }
+
+      const actionName = selectActionName();
+      if (!actionName || !sel) return;
+      if (sel.kind === "node") {
+        options.onCustomAction(
+          actionName,
+          {
+            kind: "node",
+            id: sel.node.id,
+            caption: sel.node.caption ?? sel.node.id,
+            category: sel.node.category ?? null,
+            group: sel.node.group ?? null,
+            selectedIds: sel.nodes.map((n) => n.id),
+          },
+          props.node.id,
+        );
+      } else if (sel.kind === "edge") {
+        options.onCustomAction(
+          actionName,
+          {
+            kind: "edge",
+            id: sel.edge.id,
+            from: sel.edge.from,
+            to: sel.edge.to,
+            caption: sel.edge.caption ?? null,
+          },
+          props.node.id,
+        );
+      } else if (sel.kind === "group") {
+        options.onCustomAction(
+          actionName,
+          {
+            kind: "group",
+            id: sel.group.id,
+            label: sel.group.label,
+            count: sel.group.nodes.length,
+          },
+          props.node.id,
+        );
+      }
+    };
+
+    const handleNodeActivate = (node: GraphNode) => {
+      const actionName = nodeActionName();
+      if (!actionName) return;
+      options.onCustomAction(
+        actionName,
+        {
+          id: node.id,
+          caption: node.caption ?? node.id,
+          category: node.category ?? null,
+          group: node.group ?? null,
+          ...(node.data !== undefined ? { data: node.data } : {}),
+        },
+        props.node.id,
+      );
+    };
+
+    const zh = () => isZh(options.locale());
+    const statsLabel = computed(() => {
+      const { nodes, edges } = normalized().data;
+      return zh()
+        ? `${nodes.length} 节点 · ${edges.length} 边`
+        : `${nodes.length} nodes · ${edges.length} edges`;
+    });
+
+    return (
+      <View
+        testID={props.testId}
+        style={weightStyle(weightProp())}
+        class="w-full gap-2 overflow-hidden rounded-lg border border-border/60 bg-background/40 p-2.5"
+      >
+        <If when={Boolean(title()) || showToolbar()}>
+          <View class="flex-row flex-wrap items-center justify-between gap-2">
+            <View class="min-w-0 flex-row items-center gap-2">
+              <If when={Boolean(title())}>
+                <Text class="text-xs font-medium text-foreground">{title()}</Text>
+              </If>
+              <Text class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                {statsLabel()}
+              </Text>
+            </View>
+            <If when={showToolbar() && normalized().data.nodes.length > 0}>
+              <View class="flex-row flex-wrap items-center gap-1">
+                <View class="flex-row items-center rounded-md border border-border/60 bg-background/60 p-0.5">
+                  <Each of={GRAPH_LAYOUTS} key={(k) => k}>
+                    {(kind) => {
+                      const active = () => activeLayout() === kind();
+                      return (
+                        <View
+                          role="button"
+                          testID={`${props.testId}:layout:${kind()}`}
+                          onPress={() => {
+                            layoutOverride.set(kind());
+                            controller.fit();
+                          }}
+                          class={
+                            active()
+                              ? "rounded px-1.5 py-0.5 bg-primary"
+                              : "rounded px-1.5 py-0.5 hover:bg-accent/60"
+                          }
+                        >
+                          <Text
+                            class={
+                              active()
+                                ? "text-[10px] font-medium text-primary-foreground"
+                                : "text-[10px] text-muted-foreground"
+                            }
+                          >
+                            {graphLayoutLabel(kind(), zh())}
+                          </Text>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                </View>
+                <View class="flex-row items-center gap-0.5">
+                  <View
+                    role="button"
+                    testID={`${props.testId}:zoom-out`}
+                    onPress={() => controller.zoomOut()}
+                    class="rounded border border-border/60 bg-background/60 px-1.5 py-0.5 hover:bg-accent/60"
+                  >
+                    <Text class="font-mono text-[10px] text-foreground">−</Text>
+                  </View>
+                  <View
+                    role="button"
+                    testID={`${props.testId}:zoom-in`}
+                    onPress={() => controller.zoomIn()}
+                    class="rounded border border-border/60 bg-background/60 px-1.5 py-0.5 hover:bg-accent/60"
+                  >
+                    <Text class="font-mono text-[10px] text-foreground">+</Text>
+                  </View>
+                  <View
+                    role="button"
+                    testID={`${props.testId}:fit`}
+                    onPress={() => controller.fit()}
+                    class="rounded border border-border/60 bg-background/60 px-1.5 py-0.5 hover:bg-accent/60"
+                  >
+                    <Text class="text-[10px] text-foreground">{zh() ? "适应" : "Fit"}</Text>
+                  </View>
+                </View>
+              </View>
+            </If>
+          </View>
+        </If>
+
+        <If when={normalized().data.nodes.length === 0}>
+          <Text class="py-8 text-center text-xs text-muted-foreground">
+            {zh() ? "暂无关系图节点" : "No graph nodes"}
+          </Text>
+        </If>
+
+        <If when={normalized().data.nodes.length > 0}>
+          <View
+            style={{ height: height() }}
+            class="w-full overflow-hidden rounded-md border border-border/50 bg-card/40"
+          >
+            <GraphView
+              testID={`${props.testId}:graph`}
+              data={normalized().data}
+              controller={controller}
+              layout={activeLayout()}
+              hierarchical={hierarchicalConfig()}
+              colorBy={colorBy()}
+              labelMode={labelMode()}
+              nodeSizing={nodeSizing()}
+              arrows={arrows()}
+              edgeLabels={edgeLabels()}
+              groupHulls={groupHulls()}
+              stickyDrag={stickyDrag()}
+              tooltips={options.host === "desktop"}
+              onSelectionChange={handleSelectionChange}
+              onNodeActivate={handleNodeActivate}
+              accessibilityLabel={title() || "Graph"}
+            />
+          </View>
+
+          <If when={(showLegend() && hasNamedLegend()) || Boolean(selectedSummary())}>
+            <View class="flex-row flex-wrap items-center justify-between gap-2 px-0.5">
+              <If when={showLegend() && hasNamedLegend()}>
+                <GraphLegend
+                  controller={controller}
+                  maxItems={8}
+                  emptyLabel={zh() ? "其他" : "Other"}
+                />
+              </If>
+              <If when={Boolean(selectedSummary())}>
+                <Text
+                  testID={`${props.testId}:selected`}
+                  class="rounded bg-accent/60 px-2 py-0.5 text-[11px] text-foreground"
+                >
+                  {selectedSummary()}
+                </Text>
+              </If>
+            </View>
+          </If>
+        </If>
+      </View>
+    );
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Unified ComponentRegistry builder (Basic 18 + Extended 9 on both catalog IDs)
 // ---------------------------------------------------------------------------
 
 export function createExtendedComponentRegistry(
@@ -1547,6 +2125,7 @@ export function createExtendedComponentRegistry(
     Progress: createProgressRenderer(),
     Badge: createBadgeRenderer(),
     Tree: createTreeRenderer(options),
+    Graph: createGraphRenderer(options),
   };
 
   // Register extended components directly on BASIC_CATALOG_V1_ID so any surface

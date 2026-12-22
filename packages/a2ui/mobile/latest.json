@@ -4,10 +4,10 @@
   "platforms": {},
   "package": {
     "version": "1.0.0",
-    "build": 4,
-    "url": "a2ui-mobile-1.0.0-build4.nshpkg",
-    "sha256": "47a1d8b463401172e4278215383dbec0bddb0d1535173b78bd2a2f1972d16e04",
-    "size": 2339705,
+    "build": 5,
+    "url": "a2ui-mobile-1.0.0-build5.nshpkg",
+    "sha256": "1249f0d06fd92329864ca755ff4764352178b08cf6e92f121a0e5e5bf7c855f8",
+    "size": 3169334,
     "minRuntime": "0.10.0",
     "parts": [
       "diff",

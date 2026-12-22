@@ -41,10 +41,10 @@ test("supports local functionCall, sandboxed local handlers, and agent-routed ev
   expect(texts.some((line) => line.includes("[A2UI Action: deploy_confirm]") && line.includes("\"step\": 1"))).toBe(true);
 });
 
-test("renders all 8 extended native components and drives local autoPlay to completion", async () => {
+test("renders all 9 extended native components and drives local autoPlay to completion", async () => {
   const app = await open("./A2ui.extended.fixture.tsx", {
     width: 800,
-    height: 1200,
+    height: 1500,
     locale: "zh-CN",
   });
 
@@ -56,6 +56,8 @@ test("renders all 8 extended native components and drives local autoPlay to comp
   expect(texts).toContain("演示进度");
   expect(texts).toContain("原生柱状图");
   expect(texts).toContain("原生画布演示");
+  expect(texts).toContain("架构关系图");
+  expect(texts).toContain("4 节点 · 3 边");
   expect(texts).toContain("语言评分");
   expect(texts).toContain("Rust");
   expect(texts).toContain("main.rs");
@@ -64,6 +66,10 @@ test("renders all 8 extended native components and drives local autoPlay to comp
 
   // Verify no validation/render errors occurred for any extended component
   expect(texts.some((line) => line.includes("渲染失败"))).toBe(false);
+
+  // Switch Graph layout via built-in toolbar and fit view cleanly
+  await app.press("id:a2ui-ext1:arch_graph:layout:force");
+  await app.press("id:a2ui-ext1:arch_graph:fit");
 
   // Trigger DataTable rowAction locally without sending to chat
   await app.press("id:a2ui-ext1:tbl:row:0");

@@ -119,6 +119,17 @@ function ExtendedFixture() {
                 ],
               },
             ],
+            graphNodes: [
+              { id: "desktop", caption: "Desktop UI", category: "Client", group: "Apps" },
+              { id: "mobile", caption: "Mobile UI", category: "Client", group: "Apps" },
+              { id: "daemon", caption: "pig-daemon", category: "Core", group: "Backend" },
+              { id: "plugin", caption: "A2UI Plugin", category: "Plugin", group: "Backend" },
+            ],
+            graphEdges: [
+              { from: "desktop", to: "daemon", caption: "WS" },
+              { from: "mobile", to: "daemon", caption: "Relay" },
+              { from: "daemon", to: "plugin", caption: "QuickJS" },
+            ],
           },
           components: [
             {
@@ -131,6 +142,7 @@ function ExtendedFixture() {
                 "play_btn",
                 "bar_plot",
                 "draw_canvas",
+                "arch_graph",
                 "tbl",
                 "sel_txt",
                 "code_view",
@@ -178,6 +190,16 @@ function ExtendedFixture() {
               showGrid: true,
               caption: "原生画布演示",
               shapes: { "@path": "/shapes" },
+            },
+            {
+              id: "arch_graph",
+              component: "Graph",
+              title: "架构关系图",
+              layout: "hierarchical",
+              direction: "LR",
+              height: 220,
+              nodes: { "@path": "/graphNodes" },
+              edges: { "@path": "/graphEdges" },
             },
             {
               id: "tbl",
