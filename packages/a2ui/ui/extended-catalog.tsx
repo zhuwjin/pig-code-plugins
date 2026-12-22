@@ -2526,12 +2526,69 @@ const FLOW_ACCENT_PALETTE: readonly string[] = [
   "#f43f5e", // Rose
 ];
 
-function tintHex(color: string, alphaHex: string): string {
+const FLOW_SEMANTIC_HEX: Record<string, string> = {
+  "chart-1": "#3b82f6",
+  "chart-2": "#14b8a6",
+  "chart-3": "#8b5cf6",
+  "chart-4": "#f59e0b",
+  "chart-5": "#10b981",
+  primary: "#3b82f6",
+  accent: "#3b82f6",
+  info: "#38bdf8",
+  active: "#3b82f6",
+  success: "#10b981",
+  sorted: "#10b981",
+  warning: "#f59e0b",
+  compare: "#f59e0b",
+  danger: "#f43f5e",
+  destructive: "#f43f5e",
+  error: "#f43f5e",
+  swap: "#f43f5e",
+  blue: "#3b82f6",
+  cyan: "#06b6d4",
+  teal: "#14b8a6",
+  purple: "#8b5cf6",
+  violet: "#8b5cf6",
+  indigo: "#6366f1",
+  amber: "#f59e0b",
+  orange: "#f97316",
+  green: "#10b981",
+  emerald: "#10b981",
+  pink: "#ec4899",
+  rose: "#f43f5e",
+  red: "#ef4444",
+  muted: "#64748b",
+  default: "#3b82f6",
+};
+
+function resolveFlowColor(raw: string): string {
+  const trimmed = raw.trim();
+  const mapped = FLOW_SEMANTIC_HEX[trimmed.toLowerCase()];
+  if (mapped) return mapped;
+  return resolveColor(trimmed, FLOW_ACCENT_PALETTE[0]!);
+}
+
+function withFlowAlpha(color: string, alpha: number): string {
+  const a = clamp(alpha, 0, 1);
   const trimmed = color.trim();
   if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
-    return `${trimmed}${alphaHex}`;
+    const r = Number.parseInt(trimmed.slice(1, 3), 16);
+    const g = Number.parseInt(trimmed.slice(3, 5), 16);
+    const b = Number.parseInt(trimmed.slice(5, 7), 16);
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
   }
-  return trimmed;
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    const r = Number.parseInt(trimmed[1]! + trimmed[1]!, 16);
+    const g = Number.parseInt(trimmed[2]! + trimmed[2]!, 16);
+    const b = Number.parseInt(trimmed[3]! + trimmed[3]!, 16);
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
+  }
+  const rgbMatch = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)/i.exec(trimmed);
+  if (rgbMatch) {
+    return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${a})`;
+  }
+  // Safe translucent fallback so non-hex CSS strings never render as solid opaque blocks.
+  return `rgba(59, 130, 246, ${a})`;
 }
 
 function buildFlowLayout(
@@ -2546,7 +2603,7 @@ function buildFlowLayout(
   // Assign stable palette colors per group / badge so layers look cohesive.
   const bucketColor = new Map<string, string>();
   const colorForNode = (node: FlowInputNode, fallbackIndex: number): string => {
-    if (node.color) return resolveColor(node.color);
+    if (node.color) return resolveFlowColor(node.color);
     const bucket = node.group ?? node.badge ?? "";
     if (bucket) {
       let existing = bucketColor.get(bucket);
@@ -3038,19 +3095,24 @@ function createFlowRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
       };
       const accent = d.accent || FLOW_ACCENT_PALETTE[0]!;
       const label = d.label || node.label || node.id;
-      const boxStyle = {
-        ...(typeof node.width === "number" ? { width: node.width } : {}),
-        ...(typeof node.height === "number" ? { height: node.height } : {}),
-      };
 
+      // `nsh-flow` wraps every node's content inside a 1px border + 8px padded box
+      // (`NODE_CHROME_PADDING = 8`), and for regular nodes already paints the card
+      // background, border, and selection ring. Only `group` nodes have a transparent
+      // outer wrapper, so groups paint their own translucent inner frame sized to the
+      // inner area (`width - 18`, `height - 18`), while regular nodes render pure content
+      // inside the built-in card with zero double borders.
       if (node.kind === "group" || d.isGroup) {
+        const innerW = typeof node.width === "number" ? Math.max(40, node.width - 18) : undefined;
+        const innerH = typeof node.height === "number" ? Math.max(40, node.height - 18) : undefined;
         return (
           <View
-            class="rounded-2xl border px-3.5 py-2.5"
+            class="rounded-xl border px-3 py-2"
             style={{
-              ...boxStyle,
-              borderColor: tintHex(accent, "59"),
-              backgroundColor: tintHex(accent, "12"),
+              ...(innerW !== undefined ? { width: innerW } : {}),
+              ...(innerH !== undefined ? { height: innerH } : {}),
+              borderColor: withFlowAlpha(accent, 0.42),
+              backgroundColor: withFlowAlpha(accent, 0.08),
             }}
           >
             <View class="flex-row items-center gap-2">
@@ -3071,19 +3133,12 @@ function createFlowRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
       const badge = d.badge ?? "";
 
       return (
-        <View
-          class={
-            node.selected
-              ? "overflow-hidden rounded-xl border-2 border-primary bg-card shadow-sm"
-              : "overflow-hidden rounded-xl border bg-card shadow-sm"
-          }
-          style={{
-            ...boxStyle,
-            ...(node.selected ? {} : { borderColor: tintHex(accent, "4d") }),
-          }}
-        >
-          <View class="h-1 w-full" style={{ backgroundColor: accent }} />
-          <View class="flex-1 justify-center gap-0.5 px-3 py-1.5">
+        <View class="flex-1 flex-row items-center gap-2">
+          <View
+            class="w-1 self-stretch rounded-full"
+            style={{ backgroundColor: accent }}
+          />
+          <View class="min-w-0 flex-1 justify-center gap-0.5">
             <View class="flex-row items-center justify-between gap-1.5">
               <Text style={{ numberOfLines: 1 }} class="min-w-0 shrink text-xs font-semibold text-foreground">
                 {label}
@@ -3091,7 +3146,7 @@ function createFlowRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
               <If when={Boolean(badge)}>
                 <View
                   class="rounded px-1.5 py-0.5"
-                  style={{ backgroundColor: tintHex(accent, "24") }}
+                  style={{ backgroundColor: withFlowAlpha(accent, 0.16) }}
                 >
                   <Text style={{ color: accent }} class="text-[9px] font-medium">
                     {badge}
