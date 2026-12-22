@@ -4,10 +4,10 @@
   "platforms": {},
   "package": {
     "version": "1.0.0",
-    "build": 7,
-    "url": "a2ui-desktop-1.0.0-build7.nshpkg",
-    "sha256": "44346af2c0dcd5e2c462c94258881c61c1d982d40ed9ed4427d9a5c5e6f4a87d",
-    "size": 3310360,
+    "build": 8,
+    "url": "a2ui-desktop-1.0.0-build8.nshpkg",
+    "sha256": "a72878b69e7657259490b1982571806ddfec5d9c63b541f1b573f53e189dd6eb",
+    "size": 3312209,
     "minRuntime": "0.10.0",
     "requires": {
       "nsh-flow": {

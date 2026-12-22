@@ -2517,14 +2517,22 @@ function estimateFlowNodeSize(node: FlowInputNode): { width: number; height: num
   };
 }
 
-const FLOW_ACCENT_PALETTE = [
-  () => String(token("chart-1")),
-  () => String(token("chart-2")),
-  () => String(token("chart-3")),
-  () => String(token("chart-4")),
-  () => String(token("chart-5")),
-  () => String(token("primary")),
+const FLOW_ACCENT_PALETTE: readonly string[] = [
+  "#3b82f6", // Blue
+  "#14b8a6", // Teal
+  "#8b5cf6", // Violet
+  "#f59e0b", // Amber
+  "#10b981", // Emerald
+  "#f43f5e", // Rose
 ];
+
+function tintHex(color: string, alphaHex: string): string {
+  const trimmed = color.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+    return `${trimmed}${alphaHex}`;
+  }
+  return trimmed;
+}
 
 function buildFlowLayout(
   inputNodes: readonly FlowInputNode[],
@@ -2543,12 +2551,12 @@ function buildFlowLayout(
     if (bucket) {
       let existing = bucketColor.get(bucket);
       if (!existing) {
-        existing = FLOW_ACCENT_PALETTE[bucketColor.size % FLOW_ACCENT_PALETTE.length]!();
+        existing = FLOW_ACCENT_PALETTE[bucketColor.size % FLOW_ACCENT_PALETTE.length]!;
         bucketColor.set(bucket, existing);
       }
       return existing;
     }
-    return FLOW_ACCENT_PALETTE[fallbackIndex % FLOW_ACCENT_PALETTE.length]!();
+    return FLOW_ACCENT_PALETTE[fallbackIndex % FLOW_ACCENT_PALETTE.length]!;
   };
 
   const allExplicit =
@@ -2617,12 +2625,13 @@ function buildFlowLayout(
         byGroup.set(key, ungrouped);
       }
 
-      const cardGapX = 24;
-      const cardGapY = 20;
-      const padX = 24;
-      const padBottom = 20;
-      const headerH = 38;
-      const layerGap = 52;
+      const cardGapX = 28;
+      const cardGapY = 24;
+      const padX = 26;
+      const padBottom = 24;
+      const headerH = 44;
+      const layerGapTB = 72;
+      const layerGapLR = 120;
 
       // Uniform card size per diagram for crisp visual alignment.
       let maxCardW = 156;
@@ -2707,7 +2716,7 @@ function buildFlowLayout(
               },
             });
           }
-          cursorY += bandH + layerGap;
+          cursorY += bandH + layerGapTB;
         }
       } else {
         // Left-to-right vertical layer columns.
@@ -2784,7 +2793,7 @@ function buildFlowLayout(
               },
             });
           }
-          cursorX += colW + layerGap + 24;
+          cursorX += colW + layerGapLR;
         }
       }
     } else {
@@ -3027,18 +3036,29 @@ function createFlowRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
         direction?: FlowDirection;
         isGroup?: boolean;
       };
-      const accent = d.accent || String(token("chart-1"));
+      const accent = d.accent || FLOW_ACCENT_PALETTE[0]!;
       const label = d.label || node.label || node.id;
+      const boxStyle = {
+        ...(typeof node.width === "number" ? { width: node.width } : {}),
+        ...(typeof node.height === "number" ? { height: node.height } : {}),
+      };
 
       if (node.kind === "group" || d.isGroup) {
         return (
           <View
-            class="h-full w-full rounded-xl border border-border/70 bg-card/35 px-3 py-2"
-            style={{ borderColor: accent }}
+            class="rounded-2xl border px-3.5 py-2.5"
+            style={{
+              ...boxStyle,
+              borderColor: tintHex(accent, "59"),
+              backgroundColor: tintHex(accent, "12"),
+            }}
           >
-            <View class="flex-row items-center gap-1.5">
+            <View class="flex-row items-center gap-2">
               <View class="h-2 w-2 rounded-full" style={{ backgroundColor: accent }} />
-              <Text style={{ numberOfLines: 1 }} class="text-[11px] font-semibold text-foreground/90">
+              <Text
+                style={{ numberOfLines: 1, color: accent }}
+                class="text-[11px] font-semibold"
+              >
                 {label}
               </Text>
             </View>
@@ -3054,9 +3074,13 @@ function createFlowRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
         <View
           class={
             node.selected
-              ? "h-full w-full overflow-hidden rounded-xl border-2 border-primary bg-card shadow-sm"
-              : "h-full w-full overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+              ? "overflow-hidden rounded-xl border-2 border-primary bg-card shadow-sm"
+              : "overflow-hidden rounded-xl border bg-card shadow-sm"
           }
+          style={{
+            ...boxStyle,
+            ...(node.selected ? {} : { borderColor: tintHex(accent, "4d") }),
+          }}
         >
           <View class="h-1 w-full" style={{ backgroundColor: accent }} />
           <View class="flex-1 justify-center gap-0.5 px-3 py-1.5">
@@ -3065,8 +3089,13 @@ function createFlowRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
                 {label}
               </Text>
               <If when={Boolean(badge)}>
-                <View class="rounded bg-muted px-1.5 py-0.5">
-                  <Text class="text-[9px] font-medium text-muted-foreground">{badge}</Text>
+                <View
+                  class="rounded px-1.5 py-0.5"
+                  style={{ backgroundColor: tintHex(accent, "24") }}
+                >
+                  <Text style={{ color: accent }} class="text-[9px] font-medium">
+                    {badge}
+                  </Text>
                 </View>
               </If>
             </View>
