@@ -1,0 +1,42 @@
+{
+  "apiVersion": 1,
+  "id": "com.pigcode.ext.provider-quotas",
+  "name": {
+    "zh-CN": "供应商余额与周期额度",
+    "en": "Provider Quotas & Balances"
+  },
+  "version": "1.0.0",
+  "build": 1,
+  "backend": "index.js",
+  "minHostVersion": "1.0.0",
+  "protocols": {
+    "ui": 1,
+    "services": 1
+  },
+  "capabilities": [
+    {
+      "name": "provider.quota",
+      "targets": [
+        "*"
+      ]
+    }
+  ],
+  "contributions": {
+    "api_version": 1,
+    "description": {
+      "zh-CN": "安全复用已配置的供应商 API Key，在底部状态栏与「用量与费用」中实时展示 DeepSeek / OpenRouter / Moonshot / SiliconFlow / OneAPI 余额以及智谱 Coding Plan / Kimi Code 的 5 小时、周、月周期额度与重置倒计时",
+      "en": "Securely query live account balances (DeepSeek, OpenRouter, Moonshot, SiliconFlow, OneAPI/NewAPI) and 5h/weekly/monthly rolling quotas (Zhipu BigModel / Z.ai Coding Plan, Kimi Code) in the bottom status bar and Usage settings without duplicating API keys"
+    },
+    "actions": []
+  },
+  "uiExtensions": {
+    "desktop": {
+      "id": "com.pigcode.ext.provider-quotas",
+      "api": "1.0",
+      "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/provider-quotas/desktop/latest.json",
+      "slots": [
+        "status_bar"
+      ]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "com.pigcode.ext.provider-quotas",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "provider-quotas-desktop-1.0.0-build1.nshpkg",
+    "sha256": "1d7a148e073d5a6f63d81989da2489c017262bf5db846e3ade299614fe322553",
+    "size": 69279,
+    "minRuntime": "0.10.1"
+  }
+}
