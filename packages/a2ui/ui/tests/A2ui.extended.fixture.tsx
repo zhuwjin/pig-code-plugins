@@ -160,6 +160,8 @@ function ExtendedFixture() {
               component: "Column",
               children: [
                 "status_badge",
+                "kpi_row",
+                "caption_md",
                 "callout_badge",
                 "prog",
                 "play_btn",
@@ -175,6 +177,16 @@ function ExtendedFixture() {
               ],
             },
             { id: "status_badge", component: "Badge", text: { "@path": "/status" }, tone: "info" },
+            {
+              id: "kpi_row",
+              component: "Row",
+              children: ["kpi_1", "kpi_2", "kpi_3", "kpi_4"],
+            },
+            { id: "kpi_1", component: "Badge", text: "报工 1,299,693 条", description: "日均 43,323 条", tone: "neutral" },
+            { id: "kpi_2", component: "Badge", text: "报工数量 2,709,855", description: "日均 90,329 件", tone: "neutral" },
+            { id: "kpi_3", component: "Badge", text: "峰值 11-26", description: "58,938 条", tone: "neutral" },
+            { id: "kpi_4", component: "Badge", text: "异常低产 2 天", description: "11-07 仅 12 条", tone: "danger" },
+            { id: "caption_md", component: "Text", variant: "caption", text: "**每日报工条数**" },
             {
               id: "callout_badge",
               component: "Badge",

@@ -682,10 +682,10 @@ function A2uiToolSurface(props: {
     <View
       testID={props.expanded ? `a2ui-stage-card-${props.itemId}` : `a2ui-card-${props.itemId}`}
       class={props.expanded
-        ? "w-full gap-3 rounded-xl border border-border/70 bg-card p-3.5"
+        ? "min-w-0 w-full gap-3 overflow-hidden rounded-xl border border-border/70 bg-card p-3.5"
         : isMobile
-          ? "w-full gap-2.5 rounded-2xl border border-border bg-card p-3.5"
-          : "w-full gap-3 rounded-xl border border-border bg-card p-4"}
+          ? "min-w-0 w-full gap-2.5 overflow-hidden rounded-2xl border border-border bg-card p-3.5"
+          : "min-w-0 w-full gap-3 overflow-hidden rounded-xl border border-border bg-card p-4"}
     >
       {/* Header */}
       <View class="flex-row items-center justify-between gap-2 border-b border-border/60 pb-2">
@@ -754,7 +754,7 @@ function A2uiToolSurface(props: {
             store={activeSurface()}
             registry={registry}
             testIdPrefix={props.expanded ? `a2ui-stage-${props.itemId}` : `a2ui-${props.itemId}`}
-            class="w-full gap-2"
+            class="min-w-0 w-full gap-2"
           />
         )}
       </If>

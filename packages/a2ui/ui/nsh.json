@@ -2,7 +2,7 @@
   "name": "Generative UI (A2UI)",
   "id": "com.pigcode.ext.a2ui",
   "version": "1.0.0",
-  "build": 10,
+  "build": 11,
   "entry": "Entry.tsx",
   "updater": {
     "source": "runtime",

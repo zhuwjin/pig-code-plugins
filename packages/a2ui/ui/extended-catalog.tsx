@@ -1,13 +1,19 @@
 import {
   BASIC_CATALOG_V1_ID,
+  BasicText,
   Catalog,
   CatalogRegistry,
   ComponentRegistry,
   createBasicCatalogRegistry,
+  extractChildNodes,
+  mapAlign,
+  mapJustify,
+  parseA2uiMarkdown,
   unwrapBinding,
   unwrapBoolean,
   unwrapNumber,
   unwrapOptionalString,
+  unwrapString,
   weightStyle,
   type A2uiComponentProps,
   type A2uiComponentRenderer,
@@ -28,6 +34,7 @@ import {
   token,
   type CanvasRenderingContext2D,
   type JSX,
+  type ViewStyle,
 } from "nsh";
 import {
   Controller as FlowController,
@@ -67,6 +74,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TextView,
   Tree,
   type TreeItem,
 } from "nsh/base";
@@ -485,14 +493,28 @@ function createPlotRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
     const isHorizontalBar = () => isBar() && horizontal();
     const hasCustomColors = computed(() => rows().some((r) => !r.colorKey.startsWith("__idx_")));
 
+    const titleMarkdown = computed(() => {
+      const raw = title();
+      return raw ? parseA2uiMarkdown(raw) : undefined;
+    });
+
     return (
       <View
         testID={props.testId}
         style={weightStyle(weightProp())}
-        class="w-full gap-1.5 rounded-lg border border-border/60 bg-background/40 p-3"
+        class="min-w-0 w-full gap-1.5 rounded-lg border border-border/60 bg-background/40 p-3"
       >
         <If when={Boolean(title())}>
-          <Text class="text-xs font-medium text-foreground">{title()}</Text>
+          <If
+            when={Boolean(titleMarkdown()?.hasFormatting)}
+            else={<Text class="text-xs font-medium text-foreground">{title()}</Text>}
+          >
+            <TextView
+              document={titleMarkdown()?.document ?? { blocks: [] }}
+              links="report"
+              class="text-xs font-medium text-foreground"
+            />
+          </If>
         </If>
         <If when={rows().length === 0}>
           <Text class="py-6 text-center text-xs text-muted-foreground">
@@ -1621,9 +1643,9 @@ function createBadgeRenderer(): A2uiComponentRenderer {
     const styles = computed(() => BADGE_TONE_CLASSES[toneKey()] ?? BADGE_TONE_CLASSES.neutral!);
 
     return (
-      <View testID={props.testId} style={weightStyle(weightProp())}>
+      <View testID={props.testId} class="min-w-0 max-w-full" style={weightStyle(weightProp())}>
         <If when={Boolean(description())}>
-          <View class={`w-full gap-1 rounded-lg border px-3 py-2 ${styles().box}`}>
+          <View class={`min-w-0 w-full gap-1 rounded-lg border px-3 py-2 ${styles().box}`}>
             <If when={Boolean(title())}>
               <Text class={`text-xs font-semibold ${styles().text}`}>{title()}</Text>
             </If>
@@ -3505,6 +3527,68 @@ function createFlowRenderer(options: ExtendedCatalogOptions): A2uiComponentRende
   };
 }
 
+function createRowRenderer(): A2uiComponentRenderer {
+  return function PigRow(props: A2uiComponentProps): JSX.Element {
+    const childrenProp = props.bridge.prop("children");
+    const justifyProp = props.bridge.prop<string | undefined>("justify");
+    const alignProp = props.bridge.prop<string | undefined>("align");
+    const weightProp = props.bridge.prop<number | undefined>("weight");
+
+    const children = computed(() => extractChildNodes(childrenProp()));
+    const containerStyle = computed<ViewStyle>(() => ({
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: mapJustify(justifyProp()),
+      alignItems: mapAlign(alignProp()),
+      gap: 8,
+      width: "100%",
+      minWidth: 0,
+      ...weightStyle(weightProp()),
+    }));
+
+    return (
+      <View testID={props.testId} style={containerStyle()}>
+        <Each of={children()} key={(child) => child.id}>
+          {(child) => props.renderNode(child())}
+        </Each>
+      </View>
+    );
+  };
+}
+
+function createTextRenderer(): A2uiComponentRenderer {
+  return function PigText(props: A2uiComponentProps): JSX.Element {
+    const textProp = props.bridge.prop("text");
+    const variantProp = props.bridge.prop<string | undefined>("variant");
+    const weightProp = props.bridge.prop<number | undefined>("weight");
+
+    const isCaption = computed(() => variantProp() === "caption");
+    const parsedCaption = computed(() =>
+      isCaption() ? parseA2uiMarkdown(unwrapString(textProp())) : undefined,
+    );
+    const useFormattedCaption = computed(() => {
+      const parsed = parsedCaption();
+      return parsed !== undefined && parsed.hasFormatting;
+    });
+
+    return (
+      <If when={useFormattedCaption()} else={<BasicText {...props} />}>
+        <View
+          testID={props.testId}
+          class="min-w-0 max-w-full"
+          style={weightStyle(weightProp())}
+        >
+          <TextView
+            document={parsedCaption()?.document ?? { blocks: [] }}
+            links="report"
+            class="text-xs text-muted-foreground"
+          />
+        </View>
+      </If>
+    );
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Unified ComponentRegistry builder (Basic 18 + Extended 10 on both catalog IDs)
 // ---------------------------------------------------------------------------
@@ -3514,6 +3598,8 @@ export function createExtendedComponentRegistry(
 ): ComponentRegistry {
   const registry = createBasicCatalogRegistry();
   const extendedRenderers: Record<string, A2uiComponentRenderer> = {
+    Row: createRowRenderer(),
+    Text: createTextRenderer(),
     Plot: createPlotRenderer(options),
     Canvas: createCanvasRenderer(options),
     DataTable: createDataTableRenderer(options),

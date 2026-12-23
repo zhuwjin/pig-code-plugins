@@ -52,6 +52,9 @@ test("renders all 10 extended native components and drives local autoPlay to com
   const texts = app.texts();
   expect(texts).toContain("扩展组件总览");
   expect(texts).toContain("帧 0");
+  expect(texts).toContain("异常低产 2 天");
+  expect(texts).toContain("每日报工条数");
+  expect(texts).not.toContain("**每日报工条数**");
   expect(texts).toContain("所有扩展组件均使用原生渲染");
   expect(texts).toContain("演示进度");
   expect(texts).toContain("原生柱状图");
