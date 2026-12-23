@@ -10,12 +10,12 @@
         "zh-CN": "在每回合底部与输入框下方状态栏显示 Token 用量、解码速度、缓存命中率与上下文环形图统计",
         "en": "Show per-turn and session token usage, decode speed, cache hit rate, and context ring statistics"
       },
-      "digest": "sha256:76bec1aaa3e8aeee3bbcb7d7513c271383b7583cca3d7adf27e302b50bef7d29",
+      "digest": "sha256:3d8fd3510c03e2b3a986410b37e6b6b596de1be986685107237e16520b296b24",
       "files": [
         {
-          "path": "token-stats-1.0.0-build3.nshpkg",
-          "size": 77526,
-          "sha256": "76bec1aaa3e8aeee3bbcb7d7513c271383b7583cca3d7adf27e302b50bef7d29"
+          "path": "token-stats-1.0.0-build4.nshpkg",
+          "size": 104576,
+          "sha256": "3d8fd3510c03e2b3a986410b37e6b6b596de1be986685107237e16520b296b24"
         }
       ],
       "ui_extensions": {
@@ -23,7 +23,7 @@
           "id": "com.pigcode.ext.token-stats",
           "api": "1.0",
           "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/token-stats/latest.json",
-          "slots": ["turn_footer", "status_bar"]
+          "slots": ["turn_footer", "status_bar", "settings_section"]
         }
       }
     },
@@ -68,12 +68,12 @@
         "zh-CN": "安全复用已配置的供应商 API Key，在底部状态栏与「用量与费用」中实时展示 DeepSeek / OpenRouter / Moonshot / SiliconFlow / OneAPI 余额以及智谱 Coding Plan / Kimi Code 的 5 小时、周、月周期额度与重置倒计时",
         "en": "Securely query live account balances (DeepSeek, OpenRouter, Moonshot, SiliconFlow, OneAPI/NewAPI) and 5h/weekly/monthly rolling quotas (Zhipu BigModel / Z.ai Coding Plan, Kimi Code) in the bottom status bar and Usage settings without duplicating API keys"
       },
-      "digest": "sha256:299d715697a7c3a0015eeea33e646c96811e5431612a807c285f99a8391ff288",
+      "digest": "sha256:7e0b909ec4c4d6d9a1ded7a1bb7ba98e8dce13a4ac35dbf114a86bf749e336b1",
       "files": [
         {
-          "path": "provider-quotas-1.0.0-build1.pigpkg",
-          "size": 9200,
-          "sha256": "299d715697a7c3a0015eeea33e646c96811e5431612a807c285f99a8391ff288"
+          "path": "provider-quotas-1.0.0-build2.pigpkg",
+          "size": 9219,
+          "sha256": "7e0b909ec4c4d6d9a1ded7a1bb7ba98e8dce13a4ac35dbf114a86bf749e336b1"
         }
       ],
       "ui_extensions": {
@@ -81,7 +81,7 @@
           "id": "com.pigcode.ext.provider-quotas",
           "api": "1.0",
           "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/provider-quotas/desktop/latest.json",
-          "slots": ["status_bar"]
+          "slots": ["status_bar", "settings_section"]
         }
       }
     }

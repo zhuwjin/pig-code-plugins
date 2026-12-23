@@ -1,9 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
-test("renders active provider balance, switches to rolling windows, opens popover, and refreshes", async () => {
+test("renders active provider balance, switches to rolling windows, opens popover, refreshes, and obeys settings", async () => {
   const app = await open("./ProviderQuotas.fixture.tsx", {
     width: 640,
-    height: 480,
+    height: 640,
     locale: "zh-CN",
   });
 
@@ -26,8 +26,20 @@ test("renders active provider balance, switches to rolling windows, opens popove
   await app.waitFor("text:¥41.20");
   expect(app.texts()).toContain("refreshes:1");
 
-  // 4. Close popover with Escape and switch active provider to Zhipu Coding Plan
+  // 4. Close popover with Escape, toggle provider name on in settings
   await app.keyboard.press("escape");
+  await app.press("id:provider-quotas-setting-show-name");
+  await app.waitFor("text:DeepSeek ¥41.20");
+
+  // 5. Switch active provider to Zhipu Coding Plan
   await app.press("id:switch-zhipu");
-  await app.waitFor("text:5h 38% · 周 12%");
+  await app.waitFor("text:Zhipu Coding Plan 5h 38% · 周 12%");
+
+  // 6. Toggle status bar off -> widget disappears immediately
+  await app.press("id:provider-quotas-setting-show-bar");
+  expect(app.texts()).not.toContain("Zhipu Coding Plan 5h 38% · 周 12%");
+
+  // 7. Toggle status bar back on -> widget reappears
+  await app.press("id:provider-quotas-setting-show-bar");
+  await app.waitFor("text:Zhipu Coding Plan 5h 38% · 周 12%");
 });

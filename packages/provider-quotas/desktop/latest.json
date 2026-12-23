@@ -4,10 +4,10 @@
   "platforms": {},
   "package": {
     "version": "1.0.0",
-    "build": 1,
-    "url": "provider-quotas-desktop-1.0.0-build1.nshpkg",
-    "sha256": "1d7a148e073d5a6f63d81989da2489c017262bf5db846e3ade299614fe322553",
-    "size": 69279,
+    "build": 2,
+    "url": "provider-quotas-desktop-1.0.0-build2.nshpkg",
+    "sha256": "c67b345395f1625a5876af83c7336e460123dd346ede6478f06ae0d4b7361025",
+    "size": 101536,
     "minRuntime": "0.10.1"
   }
 }

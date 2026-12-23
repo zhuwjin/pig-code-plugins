@@ -1,6 +1,24 @@
-import { Canvas, Path2D, Text, View, signal, token, type JSX } from "nsh";
-import { Button, Popover } from "nsh/base";
+import { Canvas, Path2D, Storage, Text, View, signal, token, type JSX } from "nsh";
+import { Button, Popover, Switch } from "nsh/base";
 import { Arc, Plot } from "nsh/base/plot";
+
+const SETTINGS_STORAGE_KEY = "pig.ext.token-stats.settings.v1";
+
+interface TokenStatsSettings {
+  readonly showStatusBar: boolean;
+  readonly showStatusActivity: boolean;
+  readonly showStatusTokens: boolean;
+  readonly showStatusContextRing: boolean;
+  readonly showTurnFooter: boolean;
+}
+
+const DEFAULT_SETTINGS: TokenStatsSettings = {
+  showStatusBar: true,
+  showStatusActivity: true,
+  showStatusTokens: true,
+  showStatusContextRing: true,
+  showTurnFooter: true,
+};
 
 // Structural subset of `pig/ui-plugin` API 1.0 so this package compiles standalone.
 interface UiTurnUsageStats {
@@ -80,6 +98,14 @@ interface PigUiApi {
     readonly order?: number;
     readonly render: (ctx: { readonly turn: () => UiTurnFooterSnapshot }) => JSX.Element | null;
   }): () => void;
+  registerSettingsSection?(section: {
+    readonly id: string;
+    readonly target: "appearance" | "plugins";
+    readonly title: string | Record<string, string>;
+    readonly description?: string | Record<string, string>;
+    readonly order?: number;
+    readonly render: () => JSX.Element;
+  }): () => void;
 }
 
 type IconKind = "gauge" | "database" | "circle-gauge";
@@ -116,6 +142,16 @@ const EN = {
   turn_usage_title: "Turn token usage",
   turn_duration: "Turn duration",
   turn_decode_speed: "Decode speed",
+  setting_show_status_bar: "Show in bottom status bar",
+  setting_show_status_bar_desc: "Display session speed, token usage, and context ring below the composer",
+  setting_show_activity: "Turns, steps & decode speed",
+  setting_show_activity_desc: "Show completed turns, API steps, and decode speed pill in status bar",
+  setting_show_tokens: "Session tokens & cache hit rate",
+  setting_show_tokens_desc: "Show total token count and prompt cache hit percentage in status bar",
+  setting_show_context: "Context window ring",
+  setting_show_context_desc: "Show circular context usage percentage indicator in status bar",
+  setting_show_turn_footer: "Show per-turn footer stats",
+  setting_show_turn_footer_desc: "Display decode speed and token count below each assistant reply",
 } as const;
 
 type CopyKey = keyof typeof EN;
@@ -152,6 +188,16 @@ const ZH_CN: Record<CopyKey, string> = {
   turn_usage_title: "回合 Token 用量",
   turn_duration: "回合耗时",
   turn_decode_speed: "纯解码速度",
+  setting_show_status_bar: "在底部状态栏显示",
+  setting_show_status_bar_desc: "在输入框下方显示会话速度、Token 用量与上下文占比",
+  setting_show_activity: "回合数、步数与解码速度",
+  setting_show_activity_desc: "在底部状态栏显示已完成回合、步数与实时解码速度",
+  setting_show_tokens: "会话 Token 与缓存命中率",
+  setting_show_tokens_desc: "在底部状态栏显示累计 Token 消耗与提示词缓存命中率",
+  setting_show_context: "上下文占比环形图",
+  setting_show_context_desc: "在底部状态栏显示当前上下文窗口使用比例环形图",
+  setting_show_turn_footer: "在每回合底部显示统计",
+  setting_show_turn_footer_desc: "在每条助手回复下方显示该回合的解码速度与 Token 消耗",
 };
 
 const ZH_CN_TURN_TIMING: Partial<Record<CopyKey, string>> = {
@@ -370,7 +416,134 @@ function ContextRing(props: { ratio: number; label: string }) {
   );
 }
 
-function SessionStatsStrip(props: { api: PigUiApi }) {
+function normalizeSettings(raw: unknown): TokenStatsSettings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return DEFAULT_SETTINGS;
+  const obj = raw as Record<string, unknown>;
+  const pick = (key: keyof TokenStatsSettings): boolean =>
+    typeof obj[key] === "boolean" ? (obj[key] as boolean) : DEFAULT_SETTINGS[key];
+  return {
+    showStatusBar: pick("showStatusBar"),
+    showStatusActivity: pick("showStatusActivity"),
+    showStatusTokens: pick("showStatusTokens"),
+    showStatusContextRing: pick("showStatusContextRing"),
+    showTurnFooter: pick("showTurnFooter"),
+  };
+}
+
+function createSettingsStore() {
+  const state = signal<TokenStatsSettings>(DEFAULT_SETTINGS);
+  void (async () => {
+    try {
+      const raw = await Storage.getItem(SETTINGS_STORAGE_KEY);
+      if (raw) {
+        state.set(normalizeSettings(JSON.parse(raw)));
+      }
+    } catch {
+      // Ignore storage read errors in headless tests or restricted runtimes.
+    }
+  })();
+
+  const update = (patch: Partial<TokenStatsSettings>) => {
+    const next: TokenStatsSettings = { ...state(), ...patch };
+    state.set(next);
+    try {
+      void Storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+    } catch {
+      // Ignore storage write errors.
+    }
+  };
+
+  return { state, update };
+}
+
+function SettingSwitchRow(props: {
+  testID: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  disabled?: boolean;
+  indented?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <View
+      class={`flex-row items-center justify-between gap-3 ${props.indented ? "pl-3" : ""} ${props.disabled ? "opacity-50" : ""}`}
+    >
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+        <Text class="text-[11px] text-muted-foreground">{props.description}</Text>
+      </View>
+      <Switch
+        testID={props.testID}
+        checked={props.checked}
+        disabled={props.disabled}
+        accessibilityLabel={props.label}
+        onChange={({ checked }) => props.onChange(checked)}
+        trackClass="h-5 w-9 rounded-full bg-muted p-0.5 transition-colors checked:bg-primary disabled:opacity-40"
+        thumbClass="h-4 w-4 rounded-full bg-background shadow-sm transition-transform checked:translate-x-4"
+      />
+    </View>
+  );
+}
+
+function TokenStatsSettingsPanel(props: {
+  api: PigUiApi;
+  settings: ReturnType<typeof createSettingsStore>;
+}) {
+  const loc = () => props.api.locale();
+  const cfg = () => props.settings.state();
+  return (
+    <View testID="token-stats-settings" class="gap-3">
+      <SettingSwitchRow
+        testID="token-stats-setting-turn-footer"
+        label={copy(loc(), "setting_show_turn_footer")}
+        description={copy(loc(), "setting_show_turn_footer_desc")}
+        checked={cfg().showTurnFooter}
+        onChange={(checked) => props.settings.update({ showTurnFooter: checked })}
+      />
+      <SettingSwitchRow
+        testID="token-stats-setting-status-bar"
+        label={copy(loc(), "setting_show_status_bar")}
+        description={copy(loc(), "setting_show_status_bar_desc")}
+        checked={cfg().showStatusBar}
+        onChange={(checked) => props.settings.update({ showStatusBar: checked })}
+      />
+      <SettingSwitchRow
+        testID="token-stats-setting-activity"
+        label={copy(loc(), "setting_show_activity")}
+        description={copy(loc(), "setting_show_activity_desc")}
+        checked={cfg().showStatusActivity}
+        disabled={!cfg().showStatusBar}
+        indented
+        onChange={(checked) => props.settings.update({ showStatusActivity: checked })}
+      />
+      <SettingSwitchRow
+        testID="token-stats-setting-tokens"
+        label={copy(loc(), "setting_show_tokens")}
+        description={copy(loc(), "setting_show_tokens_desc")}
+        checked={cfg().showStatusTokens}
+        disabled={!cfg().showStatusBar}
+        indented
+        onChange={(checked) => props.settings.update({ showStatusTokens: checked })}
+      />
+      <SettingSwitchRow
+        testID="token-stats-setting-context"
+        label={copy(loc(), "setting_show_context")}
+        description={copy(loc(), "setting_show_context_desc")}
+        checked={cfg().showStatusContextRing}
+        disabled={!cfg().showStatusBar}
+        indented
+        onChange={(checked) => props.settings.update({ showStatusContextRing: checked })}
+      />
+    </View>
+  );
+}
+
+function SessionStatsStrip(props: {
+  api: PigUiApi;
+  settings: ReturnType<typeof createSettingsStore>;
+}) {
+  const cfg = () => props.settings.state();
   const snapshot = () => props.api.sessionStats();
   const locale = () => props.api.locale();
   const totals = () => snapshot().totals;
@@ -485,10 +658,16 @@ function SessionStatsStrip(props: { api: PigUiApi }) {
     ];
   };
 
+  const hasVisibleItem = () =>
+    cfg().showStatusBar &&
+    ((cfg().showStatusActivity && (totals().turns > 0 || totalSteps() > 0)) ||
+      (cfg().showStatusTokens && Boolean(usage())) ||
+      (cfg().showStatusContextRing && Boolean(usage())));
+
   return (
-    <If when={totals().turns > 0 || usage()}>
+    <If when={hasVisibleItem()}>
       <View class="flex-row flex-wrap items-center justify-center gap-2">
-        <If when={totals().turns > 0 || totalSteps() > 0}>
+        <If when={cfg().showStatusActivity && (totals().turns > 0 || totalSteps() > 0)}>
           <StatsPopover
             id="session-activity"
             icon="gauge"
@@ -498,7 +677,7 @@ function SessionStatsStrip(props: { api: PigUiApi }) {
             align="center"
           />
         </If>
-        <If when={usage()}>
+        <If when={cfg().showStatusTokens && Boolean(usage())}>
           <StatsPopover
             id="session-usage"
             icon="database"
@@ -509,7 +688,7 @@ function SessionStatsStrip(props: { api: PigUiApi }) {
             align="center"
           />
         </If>
-        <If when={usage()}>
+        <If when={cfg().showStatusContextRing ? usage() : null}>
           {(current) => (
             <StatsPopover
               id="context-usage"
@@ -534,12 +713,14 @@ function SessionStatsStrip(props: { api: PigUiApi }) {
 }
 
 export default function activate(api: PigUiApi) {
+  const settings = createSettingsStore();
+
   const disposeTurn = api.registerTurnFooterWidget({
     id: "com.pigcode.ext.token-stats:turn",
     order: 10,
     render: ({ turn }) => {
       const currentTurn = () => turn();
-      const stats = () => currentTurn().stats;
+      const stats = () => (settings.state().showTurnFooter ? currentTurn().stats : null);
       const loc = () => api.locale();
       return (
         <If when={stats()}>
@@ -606,11 +787,23 @@ export default function activate(api: PigUiApi) {
   const disposeStatus = api.registerStatusWidget({
     id: "com.pigcode.ext.token-stats:session",
     order: 10,
-    render: () => <SessionStatsStrip api={api} />,
+    render: () => <SessionStatsStrip api={api} settings={settings} />,
+  });
+
+  const disposeSettings = api.registerSettingsSection?.({
+    id: "com.pigcode.ext.token-stats:settings",
+    target: "plugins",
+    title: {
+      en: "Token Stats",
+      "zh-CN": "Token 统计显示设置",
+    },
+    order: 10,
+    render: () => <TokenStatsSettingsPanel api={api} settings={settings} />,
   });
 
   return () => {
     disposeTurn();
     disposeStatus();
+    disposeSettings?.();
   };
 }

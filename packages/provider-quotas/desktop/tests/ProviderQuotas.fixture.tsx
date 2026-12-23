@@ -63,6 +63,7 @@ const mockProviders = (refreshed: number) => [
 ];
 
 let statusRender: (() => JSX.Element | null) | null = null;
+let settingsRender: (() => JSX.Element) | null = null;
 
 activate({
   locale: () => "zh-CN",
@@ -99,21 +100,32 @@ activate({
       statusRender = null;
     };
   },
+  registerSettingsSection: (section) => {
+    settingsRender = section.render;
+    return () => {
+      settingsRender = null;
+    };
+  },
 });
 
 mount(() => (
-  <View class="h-full w-full items-center justify-end gap-4 bg-background p-6">
-    <View class="flex-row items-center gap-2">
-      <Button
-        testID="switch-zhipu"
-        class="rounded border border-border px-2 py-1"
-        onPress={() => activeProviderId.set("zhipu")}
-      >
-        <Text class="text-xs text-foreground">切换智谱</Text>
-      </Button>
-      <Text testID="refresh-count" class="text-xs text-muted-foreground">
-        {`refreshes:${refreshCount()}`}
-      </Text>
+  <View class="h-full w-full justify-between gap-4 bg-background p-6">
+    <View class="gap-3">
+      <View class="flex-row items-center gap-2">
+        <Button
+          testID="switch-zhipu"
+          class="rounded border border-border px-2 py-1"
+          onPress={() => activeProviderId.set("zhipu")}
+        >
+          <Text class="text-xs text-foreground">切换智谱</Text>
+        </Button>
+        <Text testID="refresh-count" class="text-xs text-muted-foreground">
+          {`refreshes:${refreshCount()}`}
+        </Text>
+      </View>
+      <View class="rounded-lg border border-border p-3">
+        {settingsRender ? settingsRender() : null}
+      </View>
     </View>
     <View class="w-full flex-row items-center justify-center">
       {statusRender ? statusRender() : null}

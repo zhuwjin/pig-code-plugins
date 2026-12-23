@@ -1,8 +1,24 @@
-import { Canvas, Path2D, Text, View, computed, effect, signal, token, type JSX } from "nsh";
-import { Button, Popover } from "nsh/base";
+import { Canvas, Path2D, Storage, Text, View, computed, effect, signal, token, type JSX } from "nsh";
+import { Button, Popover, Switch } from "nsh/base";
 
 const PLUGIN_ID = "com.pigcode.ext.provider-quotas";
-const AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+const SETTINGS_STORAGE_KEY = "pig.ext.provider-quotas.settings.v1";
+
+type AutoRefreshMinutes = 0 | 5 | 15 | 30;
+
+interface ProviderQuotaSettings {
+  readonly showStatusBar: boolean;
+  readonly showProviderName: boolean;
+  readonly showFallbackPill: boolean;
+  readonly autoRefreshMinutes: AutoRefreshMinutes;
+}
+
+const DEFAULT_SETTINGS: ProviderQuotaSettings = {
+  showStatusBar: true,
+  showProviderName: false,
+  showFallbackPill: true,
+  autoRefreshMinutes: 5,
+};
 
 interface UiExtensionActiveProvider {
   readonly id: string;
@@ -28,6 +44,14 @@ interface PigUiApi {
     readonly id: string;
     readonly order?: number;
     readonly render: () => JSX.Element | null;
+  }): () => void;
+  registerSettingsSection?(section: {
+    readonly id: string;
+    readonly target: "appearance" | "plugins";
+    readonly title: string | Record<string, string>;
+    readonly description?: string | Record<string, string>;
+    readonly order?: number;
+    readonly render: () => JSX.Element;
   }): () => void;
 }
 
@@ -89,6 +113,18 @@ const EN = {
   win_quota: "Quota",
   short_5h: "5h",
   short_7d: "7d",
+  setting_show_bar: "Show in bottom status bar",
+  setting_show_bar_desc: "Display active provider balance or rolling window usage below the composer",
+  setting_show_name: "Show provider name in status bar",
+  setting_show_name_desc: "Prefix the compact reading with the provider name (e.g. DeepSeek ¥42.80)",
+  setting_show_fallback: "Keep Quotas entry for unsupported providers",
+  setting_show_fallback_desc: "Still show a compact button when other configured providers have quota data",
+  setting_refresh_interval: "Auto-refresh interval",
+  setting_refresh_desc: "How often to refresh quotas after completed turns or opening the popover",
+  interval_manual: "Manual only",
+  interval_5m: "5 min",
+  interval_15m: "15 min",
+  interval_30m: "30 min",
 } as const;
 
 type CopyKey = keyof typeof EN;
@@ -117,6 +153,18 @@ const ZH_CN: Record<CopyKey, string> = {
   win_quota: "总额度",
   short_5h: "5h",
   short_7d: "周",
+  setting_show_bar: "在底部状态栏显示",
+  setting_show_bar_desc: "在输入框下方显示当前供应商的实时余额或周期额度",
+  setting_show_name: "状态栏附带供应商名称",
+  setting_show_name_desc: "在余额或额度前显示供应商简称（例如 DeepSeek ¥42.80）",
+  setting_show_fallback: "当前供应商不支持时保留「额度」入口",
+  setting_show_fallback_desc: "当其他已配置供应商有额度数据时，仍显示快捷入口查看汇总",
+  setting_refresh_interval: "自动刷新间隔",
+  setting_refresh_desc: "对话回合结束或展开浮层时自动拉取最新额度的最小间隔",
+  interval_manual: "仅手动",
+  interval_5m: "5 分钟",
+  interval_15m: "15 分钟",
+  interval_30m: "30 分钟",
 };
 
 function copy(locale: string, key: CopyKey, vars?: Record<string, string | number>): string {
@@ -128,6 +176,55 @@ function copy(locale: string, key: CopyKey, vars?: Record<string, string | numbe
     }
   }
   return template;
+}
+
+function normalizeSettings(raw: unknown): ProviderQuotaSettings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return DEFAULT_SETTINGS;
+  const obj = raw as Record<string, unknown>;
+  const interval = obj.autoRefreshMinutes;
+  const validInterval: AutoRefreshMinutes =
+    interval === 0 || interval === 5 || interval === 15 || interval === 30
+      ? interval
+      : DEFAULT_SETTINGS.autoRefreshMinutes;
+  return {
+    showStatusBar:
+      typeof obj.showStatusBar === "boolean" ? obj.showStatusBar : DEFAULT_SETTINGS.showStatusBar,
+    showProviderName:
+      typeof obj.showProviderName === "boolean"
+        ? obj.showProviderName
+        : DEFAULT_SETTINGS.showProviderName,
+    showFallbackPill:
+      typeof obj.showFallbackPill === "boolean"
+        ? obj.showFallbackPill
+        : DEFAULT_SETTINGS.showFallbackPill,
+    autoRefreshMinutes: validInterval,
+  };
+}
+
+function createSettingsStore() {
+  const state = signal<ProviderQuotaSettings>(DEFAULT_SETTINGS);
+  void (async () => {
+    try {
+      const raw = await Storage.getItem(SETTINGS_STORAGE_KEY);
+      if (raw) {
+        state.set(normalizeSettings(JSON.parse(raw)));
+      }
+    } catch {
+      // Ignore storage read errors in headless tests or restricted runtimes.
+    }
+  })();
+
+  const update = (patch: Partial<ProviderQuotaSettings>) => {
+    const next: ProviderQuotaSettings = { ...state(), ...patch };
+    state.set(next);
+    try {
+      void Storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+    } catch {
+      // Ignore storage write errors.
+    }
+  };
+
+  return { state, update };
 }
 
 function formatCompactCount(value: number): string {
@@ -202,21 +299,26 @@ function barColor(percent: number): string {
   return String(token("primary"));
 }
 
-function summarizeEntry(locale: string, entry: ProviderQuotaEntry): string {
+function summarizeEntry(
+  locale: string,
+  entry: ProviderQuotaEntry,
+  showProviderName: boolean,
+): string {
   const snap = entry.snapshot;
   if (!snap) return copy(locale, "pill_fallback");
+  let body = "";
   if (snap.windows.length > 0) {
     const topWindows = snap.windows.slice(0, 2).map((w) => {
       const lbl = localizeWindowLabel(locale, w.label, true);
       return `${lbl} ${Math.round(w.used_percent)}%`;
     });
-    if (snap.balance_text) {
-      return `${snap.balance_text} · ${topWindows[0]}`;
-    }
-    return topWindows.join(" · ");
+    body = snap.balance_text ? `${snap.balance_text} · ${topWindows[0]}` : topWindows.join(" · ");
+  } else if (snap.balance_text) {
+    body = snap.balance_text;
+  } else {
+    body = copy(locale, "pill_fallback");
   }
-  if (snap.balance_text) return snap.balance_text;
-  return copy(locale, "pill_fallback");
+  return showProviderName && entry.providerName ? `${entry.providerName} ${body}` : body;
 }
 
 function QuotaIcon(props: { kind: "wallet" | "refresh"; size?: number; color?: string }) {
@@ -246,6 +348,107 @@ function QuotaIcon(props: { kind: "wallet" | "refresh"; size?: number; color?: s
         cx.restore();
       }}
     />
+  );
+}
+
+function SettingSwitchRow(props: {
+  testID: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <View class={`flex-row items-center justify-between gap-3 ${props.disabled ? "opacity-50" : ""}`}>
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+        <Text class="text-[11px] text-muted-foreground">{props.description}</Text>
+      </View>
+      <Switch
+        testID={props.testID}
+        checked={props.checked}
+        disabled={props.disabled}
+        accessibilityLabel={props.label}
+        onChange={({ checked }) => props.onChange(checked)}
+        trackClass="h-5 w-9 rounded-full bg-muted p-0.5 transition-colors checked:bg-primary disabled:opacity-40"
+        thumbClass="h-4 w-4 rounded-full bg-background shadow-sm transition-transform checked:translate-x-4"
+      />
+    </View>
+  );
+}
+
+function ProviderQuotaSettingsPanel(props: {
+  api: PigUiApi;
+  settings: ReturnType<typeof createSettingsStore>;
+}) {
+  const locale = () => props.api.locale();
+  const cfg = () => props.settings.state();
+  const intervals: readonly { value: AutoRefreshMinutes; key: CopyKey }[] = [
+    { value: 5, key: "interval_5m" },
+    { value: 15, key: "interval_15m" },
+    { value: 30, key: "interval_30m" },
+    { value: 0, key: "interval_manual" },
+  ];
+
+  return (
+    <View testID="provider-quotas-settings" class="gap-3">
+      <SettingSwitchRow
+        testID="provider-quotas-setting-show-bar"
+        label={copy(locale(), "setting_show_bar")}
+        description={copy(locale(), "setting_show_bar_desc")}
+        checked={cfg().showStatusBar}
+        onChange={(checked) => props.settings.update({ showStatusBar: checked })}
+      />
+      <SettingSwitchRow
+        testID="provider-quotas-setting-show-name"
+        label={copy(locale(), "setting_show_name")}
+        description={copy(locale(), "setting_show_name_desc")}
+        checked={cfg().showProviderName}
+        disabled={!cfg().showStatusBar}
+        onChange={(checked) => props.settings.update({ showProviderName: checked })}
+      />
+      <SettingSwitchRow
+        testID="provider-quotas-setting-show-fallback"
+        label={copy(locale(), "setting_show_fallback")}
+        description={copy(locale(), "setting_show_fallback_desc")}
+        checked={cfg().showFallbackPill}
+        disabled={!cfg().showStatusBar}
+        onChange={(checked) => props.settings.update({ showFallbackPill: checked })}
+      />
+      <View class="gap-1.5">
+        <View class="gap-0.5">
+          <Text class="text-xs font-medium text-foreground">
+            {copy(locale(), "setting_refresh_interval")}
+          </Text>
+          <Text class="text-[11px] text-muted-foreground">
+            {copy(locale(), "setting_refresh_desc")}
+          </Text>
+        </View>
+        <View class="flex-row flex-wrap items-center gap-1.5">
+          <Each of={intervals} key={(item) => String(item.value)}>
+            {(item) => {
+              const selected = () => cfg().autoRefreshMinutes === item().value;
+              return (
+                <Button
+                  testID={`provider-quotas-interval-${item().value}`}
+                  selected={selected()}
+                  class="rounded-(--radius) border border-border bg-card px-2.5 py-1 hover:bg-accent selected:border-primary/60 selected:bg-primary/15"
+                  onPress={() => props.settings.update({ autoRefreshMinutes: item().value })}
+                >
+                  <Text
+                    class="text-xs text-foreground"
+                    style={selected() ? { color: token("primary") } : undefined}
+                  >
+                    {copy(locale(), item().key)}
+                  </Text>
+                </Button>
+              );
+            }}
+          </Each>
+        </View>
+      </View>
+    </View>
   );
 }
 
@@ -344,7 +547,10 @@ function ProviderQuotaCard(props: {
   );
 }
 
-function ProviderQuotaStatusWidget(props: { api: PigUiApi }) {
+function ProviderQuotaStatusWidget(props: {
+  api: PigUiApi;
+  settings: ReturnType<typeof createSettingsStore>;
+}) {
   const open = signal(false);
   const loading = signal(false);
   const entries = signal<readonly ProviderQuotaEntry[]>([]);
@@ -353,6 +559,7 @@ function ProviderQuotaStatusWidget(props: { api: PigUiApi }) {
 
   const locale = () => props.api.locale();
   const active = () => props.api.activeProvider?.() ?? null;
+  const cfg = () => props.settings.state();
 
   const activeEntry = computed(() => {
     const current = active();
@@ -377,16 +584,18 @@ function ProviderQuotaStatusWidget(props: { api: PigUiApi }) {
   });
 
   const shouldRenderPill = computed(() => {
+    const currentCfg = cfg();
+    if (!currentCfg.showStatusBar) return false;
     const act = activeEntry();
     if (act && (act.snapshot || act.supported)) return true;
-    return supportedEntries().some((item) => Boolean(item.snapshot));
+    return currentCfg.showFallbackPill && supportedEntries().some((item) => Boolean(item.snapshot));
   });
 
   const pillLabel = computed(() => {
     const loc = locale();
     const act = activeEntry();
     if (act && act.snapshot) {
-      return summarizeEntry(loc, act);
+      return summarizeEntry(loc, act, cfg().showProviderName);
     }
     if (act && act.supported) {
       return loading() ? copy(loc, "refreshing") : copy(loc, "pill_fallback");
@@ -399,6 +608,11 @@ function ProviderQuotaStatusWidget(props: { api: PigUiApi }) {
     return toneColor(maxUsedPercent(act?.snapshot ?? null));
   });
 
+  const autoIntervalMs = () => {
+    const mins = cfg().autoRefreshMinutes;
+    return mins > 0 ? mins * 60 * 1000 : 0;
+  };
+
   const fetchQuotas = async (force: boolean, providerId?: string | null) => {
     if (loading()) return;
     loading.set(true);
@@ -408,7 +622,7 @@ function ProviderQuotaStatusWidget(props: { api: PigUiApi }) {
       const res = await props.api.invokeBackend<QuotaQueryResponse>(PLUGIN_ID, method, {
         providerId: providerId ?? null,
         force,
-        refreshIfStale: true,
+        refreshIfStale: force || cfg().autoRefreshMinutes > 0,
       });
       if (res && Array.isArray(res.providers)) {
         entries.set(res.providers);
@@ -425,6 +639,7 @@ function ProviderQuotaStatusWidget(props: { api: PigUiApi }) {
   let lastTurns = -1;
 
   effect(() => {
+    const visible = cfg().showStatusBar;
     const providerId = active()?.id ?? "";
     const turns = props.api.sessionStats().totals.turns;
     const providerChanged = providerId !== lastProviderKey;
@@ -432,13 +647,15 @@ function ProviderQuotaStatusWidget(props: { api: PigUiApi }) {
     lastProviderKey = providerId;
     lastTurns = turns;
 
+    if (!visible) return;
     if (providerChanged) {
       queueMicrotask(() => {
         void fetchQuotas(false, providerId || null);
       });
       return;
     }
-    if (turnsChanged && Date.now() - lastFetchedMs() >= AUTO_REFRESH_INTERVAL_MS) {
+    const interval = autoIntervalMs();
+    if (turnsChanged && interval > 0 && Date.now() - lastFetchedMs() >= interval) {
       queueMicrotask(() => {
         void fetchQuotas(false, providerId || null);
       });
@@ -451,7 +668,8 @@ function ProviderQuotaStatusWidget(props: { api: PigUiApi }) {
         open={open()}
         onOpenChange={({ open: next }) => {
           open.set(next);
-          if (next && Date.now() - lastFetchedMs() >= AUTO_REFRESH_INTERVAL_MS) {
+          const interval = autoIntervalMs();
+          if (next && interval > 0 && Date.now() - lastFetchedMs() >= interval) {
             void fetchQuotas(false, null);
           }
         }}
@@ -534,13 +752,27 @@ function ProviderQuotaStatusWidget(props: { api: PigUiApi }) {
 }
 
 export default function activate(api: PigUiApi) {
+  const settings = createSettingsStore();
+
   const disposeStatus = api.registerStatusWidget({
     id: "com.pigcode.ext.provider-quotas:status",
     order: 20,
-    render: () => <ProviderQuotaStatusWidget api={api} />,
+    render: () => <ProviderQuotaStatusWidget api={api} settings={settings} />,
+  });
+
+  const disposeSettings = api.registerSettingsSection?.({
+    id: "com.pigcode.ext.provider-quotas:settings",
+    target: "plugins",
+    title: {
+      en: "Provider Quotas",
+      "zh-CN": "供应商额度显示设置",
+    },
+    order: 20,
+    render: () => <ProviderQuotaSettingsPanel api={api} settings={settings} />,
   });
 
   return () => {
     disposeStatus();
+    disposeSettings?.();
   };
 }

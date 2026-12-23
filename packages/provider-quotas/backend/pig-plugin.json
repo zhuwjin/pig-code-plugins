@@ -6,7 +6,7 @@
     "en": "Provider Quotas & Balances"
   },
   "version": "1.0.0",
-  "build": 1,
+  "build": 2,
   "backend": "index.js",
   "minHostVersion": "1.0.0",
   "protocols": {
@@ -35,7 +35,8 @@
       "api": "1.0",
       "feedUrl": "https://raw.githubusercontent.com/zhuwjin/pig-code-plugins/main/packages/provider-quotas/desktop/latest.json",
       "slots": [
-        "status_bar"
+        "status_bar",
+        "settings_section"
       ]
     }
   }
