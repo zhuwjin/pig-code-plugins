@@ -65,15 +65,15 @@
       "version": "1.0.0",
       "directory": "packages/provider-quotas",
       "description": {
-        "zh-CN": "安全复用已配置的供应商 API Key，在底部状态栏与「用量与费用」中实时展示 DeepSeek / OpenRouter / Moonshot / SiliconFlow / OneAPI 余额以及智谱 Coding Plan / Kimi Code 的 5 小时、周、月周期额度与重置倒计时",
-        "en": "Securely query live account balances (DeepSeek, OpenRouter, Moonshot, SiliconFlow, OneAPI/NewAPI) and 5h/weekly/monthly rolling quotas (Zhipu BigModel / Z.ai Coding Plan, Kimi Code) in the bottom status bar and Usage settings without duplicating API keys"
+        "zh-CN": "安全复用已配置的供应商 API Key，在底部状态栏与「用量与费用」中实时展示 DeepSeek / OpenRouter / Moonshot / SiliconFlow / OneAPI 余额以及 OpenCode Go / 智谱 Coding Plan / Kimi Code 的 5 小时、周、月周期额度与重置倒计时",
+        "en": "Securely query live account balances (DeepSeek, OpenRouter, Moonshot, SiliconFlow, OneAPI/NewAPI) and 5h/weekly/monthly rolling quotas (OpenCode Go, Zhipu BigModel / Z.ai Coding Plan, Kimi Code) in the bottom status bar and Usage settings without duplicating API keys"
       },
-      "digest": "sha256:7e0b909ec4c4d6d9a1ded7a1bb7ba98e8dce13a4ac35dbf114a86bf749e336b1",
+      "digest": "sha256:a512ec539d68b0e45f5c1620bd3bedd9b0eb0a3879a6c0f6588dff200fb4a1e2",
       "files": [
         {
-          "path": "provider-quotas-1.0.0-build2.pigpkg",
-          "size": 9219,
-          "sha256": "7e0b909ec4c4d6d9a1ded7a1bb7ba98e8dce13a4ac35dbf114a86bf749e336b1"
+          "path": "provider-quotas-1.0.0-build3.pigpkg",
+          "size": 9521,
+          "sha256": "a512ec539d68b0e45f5c1620bd3bedd9b0eb0a3879a6c0f6588dff200fb4a1e2"
         }
       ],
       "ui_extensions": {

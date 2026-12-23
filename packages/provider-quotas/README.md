@@ -10,6 +10,7 @@ Official hybrid Pig Code plugin that fetches real-time provider balances and rol
 - **SiliconFlow** (`api.siliconflow.cn`, `api.siliconflow.com`): total/charge balance (`GET /v1/user/info`)
 - **Zhipu BigModel / Z.ai Coding Plan** (`open.bigmodel.cn`, `api.z.ai`): 5-hour & weekly rolling token windows and MCP quota (`GET /api/monitor/usage/quota/limit`)
 - **Kimi Code** (`api.kimi.com`, `api.kimi.ai`): 5-hour & weekly rolling windows (`GET /coding/v1/usages`)
+- **OpenCode Go** (`opencode.ai/inference/go`): 5-hour rolling, weekly & monthly usage windows (`GET /inference/go/v1/usage`)
 - **OneAPI / NewAPI relays**: best-effort billing subscription & monthly usage (`GET /v1/dashboard/billing/subscription` + `/v1/dashboard/billing/usage`)
 
 ## Architecture

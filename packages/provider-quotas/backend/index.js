@@ -115,6 +115,12 @@
     if (hostMatches(host, "bigmodel.cn") || hostMatches(host, "z.ai")) return "zhipu";
     if (hostMatches(host, "kimi.com") || hostMatches(host, "kimi.ai")) return "kimi_code";
     if (path.indexOf("/coding") >= 0 && host.indexOf("kimi") >= 0) return "kimi_code";
+    if (hostMatches(host, "opencode.ai")) {
+      if (path.indexOf("/inference/go") >= 0 || (provider && provider.billingMode === "plan")) {
+        return "opencode_go";
+      }
+      return null;
+    }
     if (SKIP_GENERIC_RELAY_HOSTS[host]) return null;
     if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") {
       // Allow local test servers or local relays only if provider requires an API key.
@@ -431,6 +437,39 @@
     };
   }
 
+  function parseOpenCodeGoQuota(json, provider) {
+    if (!isPlainObject(json)) return null;
+    const usage = isPlainObject(json.usage) ? json.usage : json;
+    const specs = [
+      { key: "rolling", label: "5h" },
+      { key: "weekly", label: "7d" },
+      { key: "monthly", label: "30d" },
+    ];
+    const windows = [];
+    for (let i = 0; i < specs.length; i += 1) {
+      const spec = specs[i];
+      const entry = usage[spec.key];
+      if (!isPlainObject(entry)) continue;
+      const pct = toNumber(entry.percent);
+      if (pct === null) continue;
+      windows.push({
+        label: spec.label,
+        used_percent: clampPercent(pct),
+        remaining: null,
+        limit: null,
+        reset_at: normalizeIsoTime(entry.resetsAt || entry.reset_at),
+      });
+    }
+    if (windows.length === 0) return null;
+    return {
+      provider: provider.name || provider.id,
+      source: "plugin:" + PLUGIN_ID,
+      plan_name: provider.planName || "OpenCode Go",
+      balance_text: null,
+      windows: windows,
+    };
+  }
+
   function parseOneApiQuota(subJson, usageJson, provider) {
     if (!isPlainObject(subJson)) return null;
     const hardLimit = toNumber(subJson.hard_limit_usd);
@@ -484,6 +523,7 @@
     parseSiliconFlowBalance: parseSiliconFlowBalance,
     parseZhipuQuota: parseZhipuQuota,
     parseKimiCodeQuota: parseKimiCodeQuota,
+    parseOpenCodeGoQuota: parseOpenCodeGoQuota,
     parseOneApiQuota: parseOneApiQuota,
   };
   if (typeof module !== "undefined" && module && module.exports) {
@@ -696,6 +736,31 @@
         supported: true,
         snapshot: snapshot,
         error: snapshot ? null : "Unrecognized Kimi Code usage response",
+      };
+    }
+
+    if (adapter === "opencode_go") {
+      const res = await providerGet(provider.id, parsed.origin + "/inference/go/v1/usage");
+      if (res.status < 200 || res.status >= 300) {
+        const errJson = safeJsonParse(res.body);
+        const apiMsg =
+          isPlainObject(errJson) &&
+          isPlainObject(errJson.error) &&
+          typeof errJson.error.message === "string" &&
+          errJson.error.message.trim()
+            ? errJson.error.message.trim()
+            : null;
+        return {
+          supported: true,
+          snapshot: null,
+          error: apiMsg || "HTTP " + res.status,
+        };
+      }
+      const snapshot = parseOpenCodeGoQuota(safeJsonParse(res.body), provider);
+      return {
+        supported: true,
+        snapshot: snapshot,
+        error: snapshot ? null : "Unrecognized OpenCode Go usage response",
       };
     }
 

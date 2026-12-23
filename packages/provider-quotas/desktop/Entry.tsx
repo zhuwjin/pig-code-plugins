@@ -107,12 +107,14 @@ const EN = {
   reset_at: "Resets {time}",
   win_5h: "5h window",
   win_7d: "Weekly",
+  win_30d: "Monthly",
   win_mcp: "MCP quota",
   win_credits: "Account credits",
   win_key: "Key limit",
   win_quota: "Quota",
   short_5h: "5h",
   short_7d: "7d",
+  short_30d: "mo",
   setting_show_bar: "Show in bottom status bar",
   setting_show_bar_desc: "Display active provider balance or rolling window usage below the composer",
   setting_show_name: "Show provider name in status bar",
@@ -147,12 +149,14 @@ const ZH_CN: Record<CopyKey, string> = {
   reset_at: "重置于 {time}",
   win_5h: "5 小时额度",
   win_7d: "每周额度",
+  win_30d: "每月额度",
   win_mcp: "MCP 额度",
   win_credits: "账户余额额度",
   win_key: "Key 限额",
   win_quota: "总额度",
   short_5h: "5h",
   short_7d: "周",
+  short_30d: "月",
   setting_show_bar: "在底部状态栏显示",
   setting_show_bar_desc: "在输入框下方显示当前供应商的实时余额或周期额度",
   setting_show_name: "状态栏附带供应商名称",
@@ -239,6 +243,9 @@ function localizeWindowLabel(locale: string, raw: string, short = false): string
   if (lower === "5h") return short ? copy(locale, "short_5h") : copy(locale, "win_5h");
   if (lower === "7d" || lower === "weekly" || lower === "1w") {
     return short ? copy(locale, "short_7d") : copy(locale, "win_7d");
+  }
+  if (lower === "30d" || lower === "monthly" || lower === "1m" || lower === "1mo") {
+    return short ? copy(locale, "short_30d") : copy(locale, "win_30d");
   }
   if (lower === "credits") return copy(locale, "win_credits");
   if (lower === "key limit") return copy(locale, "win_key");

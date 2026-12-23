@@ -34,6 +34,14 @@ assert.equal(
   "kimi_code",
 );
 assert.equal(
+  mod.detectAdapter({ baseUrl: "https://opencode.ai/inference/go/openai/v1", requiresApiKey: true }),
+  "opencode_go",
+);
+assert.equal(
+  mod.detectAdapter({ baseUrl: "https://opencode.ai/inference/openai/v1", requiresApiKey: true }),
+  null,
+);
+assert.equal(
   mod.detectAdapter({ baseUrl: "https://relay.example.com/v1", requiresApiKey: true }),
   "oneapi",
 );
@@ -136,7 +144,29 @@ assert.equal(kimi.windows[0].remaining, 120);
 assert.equal(kimi.windows[1].label, "7d");
 assert.equal(kimi.windows[1].used_percent, 15);
 
-// 8. OneAPI / NewAPI parser
+// 8. OpenCode Go parser
+const oc = mod.parseOpenCodeGoQuota(
+  {
+    usage: {
+      rolling: { status: "ok", percent: 30, resetsAt: "2026-11-21T15:00:00.000Z" },
+      weekly: { status: "rate-limited", percent: 100, resetsAt: "2026-11-23T00:00:00.000Z" },
+      monthly: { status: "ok", percent: 50, resetsAt: "2026-12-01T00:00:00.000Z" },
+    },
+  },
+  { id: "opencode-go", name: "OpenCode Go" },
+);
+assert.equal(oc.plan_name, "OpenCode Go");
+assert.equal(oc.balance_text, null);
+assert.equal(oc.windows.length, 3);
+assert.equal(oc.windows[0].label, "5h");
+assert.equal(oc.windows[0].used_percent, 30);
+assert.equal(oc.windows[0].reset_at, "2026-11-21T15:00:00.000Z");
+assert.equal(oc.windows[1].label, "7d");
+assert.equal(oc.windows[1].used_percent, 100);
+assert.equal(oc.windows[2].label, "30d");
+assert.equal(oc.windows[2].used_percent, 50);
+
+// 9. OneAPI / NewAPI parser
 const oneapi = mod.parseOneApiQuota(
   { hard_limit_usd: 100, access_until: 1800000000 },
   { total_usage: 2450 },
