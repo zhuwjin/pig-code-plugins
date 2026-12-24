@@ -4,14 +4,14 @@
   "platforms": {},
   "package": {
     "version": "1.0.0",
-    "build": 11,
-    "url": "a2ui-mobile-1.0.0-build11.nshpkg",
-    "sha256": "ec4ab39a3b60d54af513b9dcd8b99825198858426df292a4bbc31bb0fb83407d",
-    "size": 3380210,
-    "minRuntime": "0.10.0",
+    "build": 12,
+    "url": "a2ui-mobile-1.0.0-build12.nshpkg",
+    "sha256": "8d1bfda6446a9fb2ca896522cf24ca6cd2b3ab3267e1e0ce763cf6e4c4a88031",
+    "size": 765360,
+    "minRuntime": "0.11.0",
     "requires": {
       "nsh-flow": {
-        "version": "0.2.0"
+        "version": "0.2.1"
       }
     },
     "parts": [

@@ -2,7 +2,7 @@
   "name": "Generative UI (A2UI)",
   "id": "com.pigcode.ext.a2ui",
   "version": "1.0.0",
-  "build": 11,
+  "build": 12,
   "entry": "Entry.tsx",
   "updater": {
     "source": "runtime",
@@ -13,7 +13,7 @@
       "github": "yerlytech/a2ui-nsh",
       "rev": "main"
     },
-    "nsh-graph": "^0.7.0",
-    "nsh-flow": "^0.2.0"
+    "nsh-graph": "^0.8.0",
+    "nsh-flow": "^0.2.1"
   }
 }

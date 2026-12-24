@@ -4,11 +4,11 @@
   "platforms": {},
   "package": {
     "version": "1.0.0",
-    "build": 4,
-    "url": "token-stats-1.0.0-build4.nshpkg",
-    "sha256": "3d8fd3510c03e2b3a986410b37e6b6b596de1be986685107237e16520b296b24",
-    "size": 104576,
-    "minRuntime": "0.10.1",
+    "build": 5,
+    "url": "token-stats-1.0.0-build5.nshpkg",
+    "sha256": "23c113349ca931d0ee65022fa93abfd13ce02bf9c131e1e05936e71dade39c6c",
+    "size": 28781,
+    "minRuntime": "0.11.0",
     "parts": [
       "plot"
     ]
